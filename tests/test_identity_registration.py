@@ -4,14 +4,14 @@ from datetime import UTC, datetime
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from aurinara_platform.default_access import REGISTERED_STUDY_CREATOR_ROLE_ID
-from aurinara_platform.identity_registration import (
+from aurinara_platform.core.default_access import REGISTERED_STUDY_CREATOR_ROLE_ID
+from aurinara_platform.core.identity_registration import (
     ConfirmedIdentityEvent,
     backfill_confirmed_identities,
     process_registration_messages,
     provision_confirmed_identity,
 )
-from aurinara_platform.models import OutboxEvent, PolicyState, RoleAssignment, User
+from aurinara_platform.core.models import OutboxEvent, PolicyState, RoleAssignment, User
 
 
 def _event() -> ConfirmedIdentityEvent:

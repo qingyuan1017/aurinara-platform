@@ -1,9 +1,9 @@
 """Install deterministic self-service study access defaults."""
 
-from aurinara_platform.config import get_settings
-from aurinara_platform.database import create_session_factory
-from aurinara_platform.default_access import ensure_platform_access_defaults
-from aurinara_platform.models import PolicyState, utc_now
+from aurinara_platform.core.config import get_settings
+from aurinara_platform.core.database import create_session_factory
+from aurinara_platform.core.default_access import ensure_platform_access_defaults
+from aurinara_platform.core.models import PolicyState, utc_now
 
 
 def main() -> None:

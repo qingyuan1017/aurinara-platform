@@ -2,10 +2,9 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
-from aurinara_platform.auth import InvalidTokenError, Principal
-from aurinara_platform.config import Settings
-from aurinara_platform.main import create_app
-from aurinara_platform.models import (
+from aurinara_platform.core.auth import InvalidTokenError, Principal
+from aurinara_platform.core.config import Settings
+from aurinara_platform.core.models import (
     Permission,
     PolicyState,
     RepositoryFileVersion,
@@ -18,7 +17,8 @@ from aurinara_platform.models import (
     Study,
     User,
 )
-from aurinara_platform.storage import ObjectFacts
+from aurinara_platform.core.storage import ObjectFacts
+from aurinara_platform.main import create_app
 
 
 class RepositoryVerifier:

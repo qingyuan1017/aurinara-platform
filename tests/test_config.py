@@ -3,7 +3,7 @@
 import pytest
 from pydantic import ValidationError
 
-from aurinara_platform.config import Settings
+from aurinara_platform.core.config import Settings
 
 
 def test_production_can_start_without_malware_scanner() -> None:

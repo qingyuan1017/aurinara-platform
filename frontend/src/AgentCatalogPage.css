@@ -54,9 +54,36 @@
 
 .agent-form-actions {
   display: flex;
+  align-items: center;
   justify-content: flex-end;
+  flex-wrap: wrap;
   gap: 8px;
   padding-top: 4px;
+}
+
+.agent-form-actions > .danger-link:first-child {
+  margin-right: auto;
+}
+
+.agent-delete-confirmation {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid #d65f4d;
+  border-radius: 8px;
+  background: #fff1ee;
+  color: #9c392d;
+}
+
+.agent-delete-confirmation span {
+  min-width: 14rem;
+  flex: 1;
+  margin-right: auto;
+  font-size: 13px;
+  font-weight: 600;
 }
 
 .agent-drawer-layer {

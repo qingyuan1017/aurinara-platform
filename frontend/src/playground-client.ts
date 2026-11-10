@@ -1,6 +1,12 @@
-import { getToken } from './auth'
+import { getAgentAccessToken, getToken } from './auth'
 
-export type PlaygroundAgent = { id: string; name: string; description: string | null }
+export type PlaygroundAgent = {
+  id: string
+  name: string
+  description: string | null
+  capabilities: string[]
+  revision: number
+}
 export type AdminAgent = PlaygroundAgent & {
   product_codes: string[]
   runtime_arn: string
@@ -56,9 +62,14 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 }
 
 async function stream(path: string, body: object, signal: AbortSignal, onEvent: (event: StreamEvent) => void) {
+  const agentAccessToken = getAgentAccessToken()
   const response = await fetch(url(path), {
     method: 'POST', signal,
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${getToken() || ''}` },
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${getToken() || ''}`,
+      ...(agentAccessToken ? { 'X-AgentCore-Access-Token': agentAccessToken } : {}),
+    },
     body: JSON.stringify(body),
   })
   if (!response.ok || !response.body) throw new Error(`Agent stream failed (${response.status})`)
@@ -89,10 +100,12 @@ export const playgroundApi = {
   createConversation: (agent_id: string) => request<Conversation>('/v1/playground/conversations', { method: 'POST', body: JSON.stringify({ agent_id }) }),
   messages: (id: string) => request<PlaygroundMessage[]>(`/v1/playground/conversations/${id}/messages`),
   updateConversation: (id: string, body: { title?: string; state?: 'active' | 'archived' }) => request<Conversation>(`/v1/playground/conversations/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
+  deleteConversation: (id: string) => request<void>(`/v1/playground/conversations/${id}`, { method: 'DELETE' }),
   closeConversation: (id: string) => request<Conversation>(`/v1/playground/conversations/${id}/close`, { method: 'POST' }),
   message: (id: string, message: string, signal: AbortSignal, onEvent: (event: StreamEvent) => void) => stream(`/v1/playground/conversations/${id}/messages`, { message }, signal, onEvent),
   approval: (id: string, interruptId: string, decision: 'approve' | 'deny', signal: AbortSignal, onEvent: (event: StreamEvent) => void) => stream(`/v1/playground/conversations/${id}/approvals/${encodeURIComponent(interruptId)}`, { decision }, signal, onEvent),
   adminAgents: () => request<AdminAgent[]>('/v1/playground/admin/agents'),
   createAgent: (body: object) => request<AdminAgent>('/v1/playground/admin/agents', { method: 'POST', body: JSON.stringify(body) }),
   patchAgent: (agent: AdminAgent, body: object) => request<AdminAgent>(`/v1/playground/admin/agents/${agent.id}`, { method: 'PATCH', headers: { 'If-Match': `"${agent.revision}"` }, body: JSON.stringify(body) }),
+  deleteAgent: (agent: AdminAgent) => request<void>(`/v1/playground/admin/agents/${agent.id}`, { method: 'DELETE', headers: { 'If-Match': `"${agent.revision}"` } }),
 }

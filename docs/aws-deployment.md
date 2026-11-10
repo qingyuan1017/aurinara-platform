@@ -162,11 +162,37 @@ product service-client secret ARNs. Consumers create their own security groups
 and data services inside the matching Platform environment's network.
 `PlatformPrivateLinkServiceName` is additionally present in `standard`.
 
+### AgentCore VPC networking
+
+Configure Bedrock AgentCore runtimes with the environment stack's
+`AppSubnetIds` and `AgentCoreSecurityGroupId` outputs. The security group has no
+inbound rules and permits VPC DNS, outbound HTTPS, and NFSv4.2 over TLS to the
+dedicated `AgentCoreMountTargetSecurityGroupId`. Attach that mount-target group
+to every Amazon S3 Files mount target used by the runtime; it accepts TCP 2049
+only from the AgentCore runtime group and has no initiating egress. The
+application subnet route tables already include the S3 gateway endpoint, so
+AgentCore image layers, managed session storage, and application S3 requests do
+not require a separate S3 endpoint or an inbound security-group rule. The
+application subnets also have NAT egress for HTTPS calls to AWS services that do
+not have an interface endpoint in this VPC.
+
+The security group supplies network connectivity only. Grant the AgentCore
+execution role `s3files:ClientMount`, `s3files:ClientWrite`, and
+`s3files:GetAccessPoint` for the exact file-system and access-point ARNs. Keep
+any S3 Files, bucket, or endpoint policy consistent with that role. Create one
+S3 Files mount target in each selected application-subnet Availability Zone,
+and use only `AppSubnetIds` whose Availability Zone IDs are supported by
+AgentCore in the deployment Region.
+
 Browser clients use the Cognito ID token as their API bearer because it carries
-the public SPA-client audience and user identity. Cognito access tokens are not
-interchangeable: Platform reserves their `client_id` validation path for
-registered service clients. The console stores only a same-origin return path
-with the PKCE transaction and restores it after a successful callback.
+the public SPA-client audience and user identity. The console also retains the
+matching Cognito access token in session storage and sends it in
+`X-AgentCore-Access-Token` only for Playground runtime invocations. Platform
+verifies that its issuer, subject, and `client_id` match the ID-token principal
+before forwarding it to AgentCore. Service endpoints continue to require their
+separately registered and scoped service-client access tokens. The console stores
+only a same-origin return path with the PKCE transaction and restores it after a
+successful callback.
 
 ### Local managed-login clients
 

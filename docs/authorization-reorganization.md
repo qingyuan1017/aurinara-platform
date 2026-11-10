@@ -97,7 +97,7 @@ Aurinara declares nine broad `artifact.*` permissions and one built-in role,
 
 - legacy local `StudyMembership` records when Platform authorization is
   disabled;
-- Platform decisions in shadow or enforced mode.
+- Platform decisions in enforced mode.
 
 Legacy membership `role` and `scopes` fields do not provide action-level
 enforcement: any local member satisfies any requested Aurinara action. Platform
@@ -254,15 +254,15 @@ Target rule: frontend checks operate on scoped grants, not a flat union. A
 system grant covers all scopes, a study grant covers its study and sites, and a
 site grant covers only its exact study/site.
 
-### P1: Deployment authorization modes disagree
+### Resolved: Deployment authorization modes
 
-The deployed EDC stack hard-codes enforced mode. Aurinara deployment defaults
-to shadow mode, including production, unless a repository variable overrides
-it. Shared Platform documentation still describes shadow as the rollout state.
+The supported product modes are now `disabled` for standalone operation and
+`enforced` for connected operation. The former shadow reconciliation mode has
+been retired from Aurinara and EDC.
 
-Target rule: authorization mode is an environment-level release decision with
-one recorded value for both products. Production should not silently mix
-central enforcement in one product with local enforcement in another.
+Authorization mode remains an environment-level release decision with one
+recorded value for both products. Production must not mix central enforcement
+in one product with local enforcement in another.
 
 ### P2: Product validation is missing from Platform decisions
 
@@ -304,7 +304,7 @@ gateway and fail on local stubs. Unit tests must not inherit deployment mode or
 credentials from a developer dotenv file.
 
 Target rule: test settings explicitly disable or inject the Platform gateway by
-default. Separate adapter tests explicitly opt into shadow/enforced behavior.
+default. Separate adapter tests explicitly opt into enforced behavior.
 
 ## Proposed target model
 
@@ -417,12 +417,12 @@ not one cross-module role that bypasses the existing module-conflict rule.
 
 ### Phase 5: Unified enforcement cutover
 
-1. Run both products in shadow against the same policy snapshot.
-2. Reconcile all decision mismatches.
+1. Provision canonical studies, users, memberships, and service identities in Platform.
+2. Start both product projection consumers and verify their event cursors.
 3. Set one environment-level mode for Aurinara and EDC.
-4. Move both to enforced together.
-5. Retain projection and local-data rollback paths for a bounded period, without
-   permitting local policy to override central denials.
+4. Move both to enforced together before enabling connected traffic.
+5. Keep local and Platform storage providers mutually exclusive; do not add a
+   dual-read rollback path.
 
 ## Required verification
 

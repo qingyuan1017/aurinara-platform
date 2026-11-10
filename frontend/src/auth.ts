@@ -1,4 +1,5 @@
 const TOKEN_KEY = 'aurinara.platform.access_token'
+const AGENT_ACCESS_TOKEN_KEY = 'aurinara.platform.agent_access_token'
 const STATE_KEY = 'aurinara.platform.oidc_state'
 const VERIFIER_KEY = 'aurinara.platform.pkce_verifier'
 const RETURN_TO_KEY = 'aurinara.platform.return_to'
@@ -37,12 +38,20 @@ export function getToken(): string | null {
   return sessionStorage.getItem(TOKEN_KEY) || import.meta.env.VITE_DEV_ACCESS_TOKEN?.trim() || null
 }
 
-export function clearToken(): void {
-  sessionStorage.removeItem(TOKEN_KEY)
+export function getAgentAccessToken(): string | null {
+  return sessionStorage.getItem(AGENT_ACCESS_TOKEN_KEY)
+    || import.meta.env.VITE_DEV_AGENT_ACCESS_TOKEN?.trim()
+    || null
 }
 
-export function setToken(token: string): void {
-  sessionStorage.setItem(TOKEN_KEY, token)
+export function clearToken(): void {
+  sessionStorage.removeItem(TOKEN_KEY)
+  sessionStorage.removeItem(AGENT_ACCESS_TOKEN_KEY)
+}
+
+export function setTokens(idToken: string, accessToken: string): void {
+  sessionStorage.setItem(TOKEN_KEY, idToken)
+  sessionStorage.setItem(AGENT_ACCESS_TOKEN_KEY, accessToken)
 }
 
 /** Allow only an in-app destination after the identity-provider round trip. */
@@ -112,8 +121,9 @@ export async function completeLogin(search: string): Promise<string> {
       redirect_uri: oidc.redirectUri, code, code_verifier: verifier }),
   })
   if (!response.ok) throw new Error('OIDC token exchange failed')
-  const payload = (await response.json()) as { id_token?: string }
+  const payload = (await response.json()) as { id_token?: string; access_token?: string }
   if (!payload.id_token) throw new Error('OIDC response did not contain an ID token')
-  setToken(payload.id_token)
+  if (!payload.access_token) throw new Error('OIDC response did not contain an access token')
+  setTokens(payload.id_token, payload.access_token)
   return sanitizeReturnTo(returnTo)
 }

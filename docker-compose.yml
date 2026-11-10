@@ -65,6 +65,9 @@ services:
     command: ["alembic", "upgrade", "head"]
     environment: &application-environment
       ENVIRONMENT: development
+      OIDC_SERVICE_CLIENT_IDS: ${OIDC_SERVICE_CLIENT_IDS:-aurinara-api,aurinara-edc-api}
+      PLAYGROUND_SERVICE_CLIENT_PRODUCTS: ${PLAYGROUND_SERVICE_CLIENT_PRODUCTS:-aurinara-api=aurinara;aurinara-edc-api=aurinara-edc}
+      PLAYGROUND_SERVICE_RESPONSE_MAX_BYTES: ${PLAYGROUND_SERVICE_RESPONSE_MAX_BYTES:-1048576}
       WORKSPACE_ENABLED: "true"
       WORKSPACE_RUNTIME_MODE: static
       DATABASE_URL: postgresql+psycopg://aurinara_platform:aurinara_platform@postgres:5432/aurinara_platform
@@ -105,7 +108,7 @@ services:
 
   repository-worker:
     build: .
-    command: ["python", "-m", "aurinara_platform.repository_worker"]
+    command: ["python", "-m", "aurinara_platform.repository.worker"]
     environment: *application-environment
     depends_on:
       migrate:

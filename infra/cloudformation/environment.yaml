@@ -289,6 +289,8 @@ Outputs:
   AppSubnetIds: {Value: !GetAtt Network.Outputs.AppSubnetIds}
   RunnerSubnetIds: {Value: !GetAtt Network.Outputs.RunnerSubnetIds}
   DataSubnetIds: {Value: !GetAtt Network.Outputs.DataSubnetIds}
+  AgentCoreSecurityGroupId: {Value: !GetAtt Network.Outputs.AgentCoreSecurityGroupId}
+  AgentCoreMountTargetSecurityGroupId: {Value: !GetAtt Network.Outputs.AgentCoreMountTargetSecurityGroupId}
   WorkerSecurityGroupId: {Value: !GetAtt Network.Outputs.WorkerSecurityGroupId}
   IdentityRegistrationQueueUrl: {Value: !GetAtt Identity.Outputs.IdentityRegistrationQueueUrl}
   DatabaseIdentifier: {Value: !GetAtt Data.Outputs.DatabaseIdentifier}

@@ -1,5 +1,5 @@
 import { FormEvent, useCallback, useEffect, useRef, useState } from 'react'
-import { Archive, Bot, Check, Plus, Send, Square, X } from 'lucide-react'
+import { Archive, Bot, Check, Plus, Send, Square, Trash2, X } from 'lucide-react'
 import {
   playgroundApi,
   type Conversation,
@@ -21,12 +21,14 @@ export function PlaygroundPage() {
   const [approval, setApproval] = useState<Approval | null>(null)
   const [toolStatus, setToolStatus] = useState('')
   const [error, setError] = useState('')
+  const [confirmDelete, setConfirmDelete] = useState(false)
   const controller = useRef<AbortController | null>(null)
   const historyRequest = useRef(0)
 
   const openConversation = useCallback(async (item: Conversation) => {
     const requestId = ++historyRequest.current
     setConversation(item)
+    setConfirmDelete(false)
     setMessages([])
     setToolStatus('')
     setApproval(item.pending_interrupt_id ? {
@@ -64,6 +66,7 @@ export function PlaygroundPage() {
     setApproval(null)
     setToolStatus('')
     setError('')
+    setConfirmDelete(false)
     setBusy(false)
   }
 
@@ -72,6 +75,20 @@ export function PlaygroundPage() {
     await playgroundApi.updateConversation(conversation.id, { state: 'archived' })
     startNew()
     await loadConversations(agentId)
+  }
+
+  const deleteCurrent = async () => {
+    if (!conversation || busy) return
+    setBusy(true)
+    setError('')
+    try {
+      await playgroundApi.deleteConversation(conversation.id)
+      startNew()
+      await loadConversations(agentId)
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Unable to delete conversation')
+      setBusy(false)
+    }
   }
 
   const applyEvent = (assistantId: string, event: StreamEvent) => {
@@ -122,7 +139,19 @@ export function PlaygroundPage() {
       <div className="role-selector">{conversations.map((item) => <button key={item.id} className={conversation?.id === item.id ? 'selected' : ''} onClick={() => void openConversation(item).catch((reason) => setError(reason instanceof Error ? reason.message : 'Unable to load AgentCore history'))}><span><strong>{item.title || 'New conversation'}</strong><small>{new Date(item.updated_at).toLocaleString()} · {item.state}</small></span></button>)}</div>
     </aside>
     <section className="playground-page">
-      <div className="playground-toolbar"><div><strong>{conversation?.title || 'New conversation'}</strong><small>History and recall are stored in AgentCore Memory.</small></div>{conversation && <button className="secondary" onClick={() => void archiveCurrent()}><Archive />Archive</button>}</div>
+      <div className="playground-toolbar">
+        <div><strong>{conversation?.title || 'New conversation'}</strong><small>History and recall are stored in AgentCore Memory.</small></div>
+        {conversation && <div className="playground-toolbar-actions">
+          {confirmDelete ? <>
+            <span>Delete from Platform? AgentCore Memory is not deleted.</span>
+            <button className="danger-link" disabled={busy} onClick={() => void deleteCurrent()}><Trash2 />Delete</button>
+            <button className="secondary" disabled={busy} onClick={() => setConfirmDelete(false)}>Keep</button>
+          </> : <>
+            <button className="secondary" disabled={busy} onClick={() => void archiveCurrent()}><Archive />Archive</button>
+            <button className="danger-link" disabled={busy} onClick={() => setConfirmDelete(true)}><Trash2 />Delete</button>
+          </>}
+        </div>}
+      </div>
       <div className="playground-chat" aria-live="polite">
         {messages.length === 0 && <div className="playground-empty"><Bot /><strong>Start a conversation</strong><span>{agents.find((item) => item.id === agentId)?.description || 'Choose an agent and ask a question.'}</span></div>}
         {messages.map((item) => <div key={item.id} className={`playground-message ${item.role}`}><small>{item.role === 'user' ? 'You' : 'Agent'}</small><p>{item.text || (busy ? 'Thinking…' : '')}</p></div>)}

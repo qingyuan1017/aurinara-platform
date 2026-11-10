@@ -15,7 +15,7 @@ from uuid import NAMESPACE_URL, UUID, uuid5
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
-from aurinara_platform.models import Permission, Role, RoleAssignment, RolePermission, User
+from aurinara_platform.core.models import Permission, Role, RoleAssignment, RolePermission, User
 
 
 def _role_id(key: str) -> UUID:

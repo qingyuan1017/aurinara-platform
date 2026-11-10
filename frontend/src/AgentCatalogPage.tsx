@@ -1,5 +1,5 @@
 import { FormEvent, useCallback, useEffect, useState } from 'react'
-import { Plus, X } from 'lucide-react'
+import { Plus, Trash2, X } from 'lucide-react'
 import { playgroundApi, type AdminAgent } from './playground-client'
 import './AgentCatalogPage.css'
 
@@ -11,6 +11,7 @@ function agentBody(form: HTMLFormElement) {
     name: String(data.get('name')),
     description: String(data.get('description')) || null,
     product_codes: data.getAll('products').map(String),
+    capabilities: String(data.get('capabilities')).split(',').map((value) => value.trim()).filter(Boolean),
     runtime_arn: String(data.get('runtime_arn')),
     memory_id: String(data.get('memory_id')) || null,
     runtime_qualifier: String(data.get('runtime_qualifier')) || 'DEFAULT',
@@ -24,13 +25,19 @@ function AgentForm({
   saving,
   onSubmit,
   onCancel,
+  onDelete,
 }: {
   agent: AdminAgent | null
   error: string
   saving: boolean
   onSubmit: (event: FormEvent<HTMLFormElement>) => void
   onCancel?: () => void
+  onDelete?: () => void
 }) {
+  const [confirmDelete, setConfirmDelete] = useState(false)
+
+  useEffect(() => setConfirmDelete(false), [agent?.id])
+
   return (
     <form key={agent?.id || 'new'} className="stack-form agent-form" onSubmit={onSubmit}>
       <label className="field">
@@ -55,6 +62,15 @@ function AgentForm({
           </label>
         ))}
       </fieldset>
+      <label className="field">
+        <span>Capabilities</span>
+        <input
+          name="capabilities"
+          defaultValue={agent?.capabilities.join(', ') || 'playground, clinical_proposal_v1'}
+          required
+        />
+        <small>Use clinical_proposal_v1 to make this agent selectable by Aurinara.</small>
+      </label>
       <label className="field">
         <span>AgentCore runtime ARN</span>
         <input name="runtime_arn" defaultValue={agent?.runtime_arn || ''} required />
@@ -81,6 +97,19 @@ function AgentForm({
       </label>
       {error && <div className="inline-note error">{error}</div>}
       <div className="agent-form-actions">
+        {onDelete && (confirmDelete ? (
+          <div className="agent-delete-confirmation">
+            <span>Delete this agent and its Platform conversations? AgentCore resources are not deleted.</span>
+            <button type="button" className="danger-link" disabled={saving} onClick={onDelete}>
+              <Trash2 />Delete agent
+            </button>
+            <button type="button" className="secondary" disabled={saving} onClick={() => setConfirmDelete(false)}>Keep</button>
+          </div>
+        ) : (
+          <button type="button" className="danger-link" disabled={saving} onClick={() => setConfirmDelete(true)}>
+            <Trash2 />Delete agent
+          </button>
+        ))}
         {onCancel && (
           <button type="button" className="secondary" onClick={onCancel}>Cancel</button>
         )}
@@ -143,6 +172,20 @@ export function AgentCatalogPage() {
     }
   }
 
+  const remove = async (agent: AdminAgent) => {
+    setError('')
+    setSaving(true)
+    try {
+      await playgroundApi.deleteAgent(agent)
+      setSelected(null)
+      await load()
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Unable to delete agent')
+    } finally {
+      setSaving(false)
+    }
+  }
+
   const openCreate = () => {
     setError('')
     setCreating(true)
@@ -200,6 +243,7 @@ export function AgentCatalogPage() {
                 error={error}
                 saving={saving}
                 onSubmit={(event) => void save(event, selected)}
+                onDelete={() => void remove(selected)}
               />
             ) : (
               <div className="empty">Select an agent to edit it, or create a new agent.</div>

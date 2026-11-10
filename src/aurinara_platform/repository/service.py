@@ -16,8 +16,8 @@ from sqlalchemy import and_, exists, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from aurinara_platform.auth import Principal
-from aurinara_platform.models import (
+from aurinara_platform.core.auth import Principal
+from aurinara_platform.core.models import (
     ObjectReference,
     ObjectStatus,
     OutboxEvent,
@@ -35,8 +35,8 @@ from aurinara_platform.models import (
     User,
     utc_now,
 )
-from aurinara_platform.problems import Problem
-from aurinara_platform.schemas import (
+from aurinara_platform.core.problems import Problem
+from aurinara_platform.core.schemas import (
     AuthorizationDecisionRequest,
     ObjectReferenceCreate,
     RepositoryFolderCreate,
@@ -45,8 +45,8 @@ from aurinara_platform.schemas import (
     RepositoryStatusPatch,
     RepositoryVersionCreate,
 )
-from aurinara_platform.services import AuthorizationService
-from aurinara_platform.storage import ObjectStorage
+from aurinara_platform.core.services import AuthorizationService
+from aurinara_platform.core.storage import ObjectStorage
 
 _HIDDEN_SOURCE_STATUSES = frozenset({"pending", "rejected", "orphaned", "purged"})
 

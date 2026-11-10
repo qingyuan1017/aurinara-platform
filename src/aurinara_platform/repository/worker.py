@@ -10,10 +10,10 @@ import time
 
 from sqlalchemy import func, select
 
-from aurinara_platform.config import get_settings
-from aurinara_platform.database import create_session_factory
+from aurinara_platform.core.config import get_settings
+from aurinara_platform.core.database import create_session_factory
+from aurinara_platform.core.models import RepositoryJob, utc_now
 from aurinara_platform.main import create_app
-from aurinara_platform.models import RepositoryJob, utc_now
 
 logger = logging.getLogger(__name__)
 

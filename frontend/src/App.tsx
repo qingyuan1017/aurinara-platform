@@ -1,11 +1,11 @@
-import { FormEvent, ReactNode, useCallback, useEffect, useMemo, useState } from 'react'
+import { FormEvent, ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Activity, Archive, Boxes, Check, ChevronDown, ChevronRight, CircleUserRound, Database, FolderKanban,
   Bot, Gauge, KeyRound, LogOut, Menu, ChevronLeft, Plus, RefreshCw, Search, Settings2,
   ShieldCheck, SquareTerminal, X, XCircle,
 } from 'lucide-react'
 import { api, ApiError } from './api'
-import { claims, clearToken, completeLogin, getToken, isOidcConfigured, startLogin } from './auth'
+import { claims, clearToken, completeLogin, getAgentAccessToken, getToken, isOidcConfigured, startLogin } from './auth'
 import { isCognitoConfigured, restoreCognitoSession, signInWithPassword, signOutCognito } from './cognito'
 import { isUserFacingRole } from './roleVisibility'
 import { isUserFacingUser } from './userVisibility'
@@ -43,6 +43,7 @@ function message(error: unknown): string {
 }
 
 export function App() {
+  const initialized = useRef(false)
   const [ready, setReady] = useState(false)
   const [user, setUser] = useState<User | null>(null)
   const [studies, setStudies] = useState<Study[]>([])
@@ -63,6 +64,9 @@ export function App() {
   }, [])
 
   useEffect(() => {
+    if (initialized.current) return
+    initialized.current = true
+
     const initialize = async () => {
       try {
         if (location.pathname === '/auth/callback') {
@@ -70,7 +74,7 @@ export function App() {
           history.replaceState({}, '', returnTo)
           setPage(pageFromHash())
         }
-        if (!getToken()) await restoreCognitoSession()
+        if (!getToken() || !getAgentAccessToken()) await restoreCognitoSession()
         if (getToken()) await load()
       } catch (error) {
         clearToken()

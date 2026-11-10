@@ -395,6 +395,9 @@ Resources:
             - {Name: OIDC_USER_AUDIENCES, Value: !Ref UserAudiences}
             - Name: PLAYGROUND_PRODUCT_AUDIENCES
               Value: !Sub 'platform=${PlatformSpaClientId};aurinara=${AurinaraSpaClientId};aurinara-edc=${EdcSpaClientId}'
+            - Name: PLAYGROUND_SERVICE_CLIENT_PRODUCTS
+              Value: !Sub '${AurinaraServiceClientId}=aurinara;${EdcServiceClientId}=aurinara-edc'
+            - {Name: PLAYGROUND_SERVICE_RESPONSE_MAX_BYTES, Value: '1048576'}
             - {Name: WORKSPACE_ENABLED, Value: 'true'}
             - {Name: WORKSPACE_RUNTIME_MODE, Value: ecs}
             - Name: WORKSPACE_PRODUCT_AUDIENCES
@@ -479,7 +482,7 @@ Resources:
       ContainerDefinitions:
         - Name: repository-worker
           Image: !Ref ApplicationImage
-          Command: [python, scripts/aws_entrypoint.py, python, -m, aurinara_platform.repository_worker]
+          Command: [python, scripts/aws_entrypoint.py, python, -m, aurinara_platform.repository.worker]
           Essential: true
           ReadonlyRootFilesystem: true
           MountPoints: [{SourceVolume: scratch, ContainerPath: /tmp, ReadOnly: false}]

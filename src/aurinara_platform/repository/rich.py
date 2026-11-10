@@ -28,9 +28,9 @@ from sqlalchemy import or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from aurinara_platform.auth import Principal
-from aurinara_platform.config import Settings
-from aurinara_platform.models import (
+from aurinara_platform.core.auth import Principal
+from aurinara_platform.core.config import Settings
+from aurinara_platform.core.models import (
     ObjectReference,
     RepositoryFileVersion,
     RepositoryJob,
@@ -46,9 +46,8 @@ from aurinara_platform.models import (
     User,
     utc_now,
 )
-from aurinara_platform.problems import Problem
-from aurinara_platform.repository import RepositoryService, _normalized_name
-from aurinara_platform.schemas import (
+from aurinara_platform.core.problems import Problem
+from aurinara_platform.core.schemas import (
     OfficeSessionResponse,
     PdfAnnotationCreate,
     PdfAnnotationPatch,
@@ -58,7 +57,8 @@ from aurinara_platform.schemas import (
     TabularPreviewRequest,
     TabularPreviewResponse,
 )
-from aurinara_platform.storage import MalwareScanner, ObjectStorage, checksum_key
+from aurinara_platform.core.storage import MalwareScanner, ObjectStorage, checksum_key
+from aurinara_platform.repository.service import RepositoryService, _normalized_name
 
 ANALYZER_VERSION = "rich-v1"
 OFFICE_KINDS = {"docx": "word", "xlsx": "cell", "pptx": "slide"}

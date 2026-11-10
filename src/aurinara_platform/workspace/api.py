@@ -10,19 +10,18 @@ from fastapi import APIRouter, Depends, Header, Query, Request, Response, WebSoc
 from sqlalchemy.orm import Session, sessionmaker
 from starlette.responses import RedirectResponse, StreamingResponse
 
-from aurinara_platform.api import get_current_user, get_principal, get_session
-from aurinara_platform.auth import Principal
-from aurinara_platform.config import Settings
-from aurinara_platform.models import User
-from aurinara_platform.problems import Problem
-from aurinara_platform.workspace import WorkspaceProxyAuthorizer, WorkspaceService
-from aurinara_platform.workspace_proxy import (
+from aurinara_platform.core.api import get_current_user, get_principal, get_session
+from aurinara_platform.core.auth import Principal
+from aurinara_platform.core.config import Settings
+from aurinara_platform.core.models import User
+from aurinara_platform.core.problems import Problem
+from aurinara_platform.workspace.proxy import (
     WORKSPACE_SESSION_COOKIE,
     proxy_http_request,
     proxy_websocket,
 )
-from aurinara_platform.workspace_repository import WorkspaceRepositoryService
-from aurinara_platform.workspace_schemas import (
+from aurinara_platform.workspace.repository import WorkspaceRepositoryService
+from aurinara_platform.workspace.schemas import (
     WorkspaceLaunch,
     WorkspaceRepositoryEntryResponse,
     WorkspaceRepositoryManifest,
@@ -30,6 +29,7 @@ from aurinara_platform.workspace_schemas import (
     WorkspaceStaticRegistration,
     WorkspaceSyncHeartbeat,
 )
+from aurinara_platform.workspace.service import WorkspaceProxyAuthorizer, WorkspaceService
 
 router = APIRouter(prefix="/workspaces", tags=["workspaces"])
 internal_router = APIRouter(prefix="/internal/workspaces", include_in_schema=False)
@@ -154,17 +154,13 @@ async def workspace_ide_proxy(
 
 @router.websocket("/{workspace_id}/ide")
 @router.websocket("/{workspace_id}/ide/{path:path}")
-async def workspace_ide_websocket(
-    websocket: WebSocket, workspace_id: UUID, path: str = ""
-) -> None:
+async def workspace_ide_websocket(websocket: WebSocket, workspace_id: UUID, path: str = "") -> None:
     raw_token = websocket.cookies.get(WORKSPACE_SESSION_COOKIE)
     if not raw_token:
         await websocket.close(code=1008)
         return
     factory = cast(sessionmaker[Session], websocket.app.state.session_factory)
-    authorizer = cast(
-        WorkspaceProxyAuthorizer, websocket.app.state.workspace_proxy_authorizer
-    )
+    authorizer = cast(WorkspaceProxyAuthorizer, websocket.app.state.workspace_proxy_authorizer)
     try:
         with factory() as session:
             target = authorizer.authorize(session, workspace_id, raw_token).target_url
@@ -186,9 +182,7 @@ def workspace_sync_heartbeat(
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
-@internal_router.get(
-    "/static/{product}/registration", response_model=WorkspaceStaticRegistration
-)
+@internal_router.get("/static/{product}/registration", response_model=WorkspaceStaticRegistration)
 def workspace_static_registration(
     product: str,
     request: Request,
@@ -196,9 +190,7 @@ def workspace_static_registration(
     service: Annotated[WorkspaceService, Depends(get_workspace_service)],
     bootstrap_secret: Annotated[str | None, Header(alias="X-Workspace-Bootstrap")] = None,
 ) -> WorkspaceStaticRegistration | Response:
-    registration = service.static_callback_registration(
-        session, product, bootstrap_secret or ""
-    )
+    registration = service.static_callback_registration(session, product, bootstrap_secret or "")
     if registration is None:
         return Response(status_code=status.HTTP_404_NOT_FOUND)
     workspace, raw_token = registration
@@ -213,9 +205,7 @@ def workspace_static_registration(
     )
 
 
-@internal_router.get(
-    "/{workspace_id}/repository", response_model=WorkspaceRepositoryManifest
-)
+@internal_router.get("/{workspace_id}/repository", response_model=WorkspaceRepositoryManifest)
 def workspace_repository_manifest(
     workspace_id: UUID,
     request: Request,

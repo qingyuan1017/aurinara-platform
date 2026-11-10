@@ -2,8 +2,8 @@ import hashlib
 import json
 from uuid import uuid4
 
-from aurinara_platform.config import Settings
-from aurinara_platform.workspace_runtime import EcsWorkspaceRuntime
+from aurinara_platform.core.config import Settings
+from aurinara_platform.workspace.runtime import EcsWorkspaceRuntime
 
 
 class FakeEcs:
@@ -33,11 +33,13 @@ class FakeSts:
 
     def assume_role(self, **kwargs):
         self.assume = kwargs
-        return {"Credentials": {
-            "AccessKeyId": "temporary-access",
-            "SecretAccessKey": "temporary-secret",
-            "SessionToken": "temporary-session",
-        }}
+        return {
+            "Credentials": {
+                "AccessKeyId": "temporary-access",
+                "SecretAccessKey": "temporary-secret",
+                "SessionToken": "temporary-session",
+            }
+        }
 
 
 def test_ecs_runtime_isolates_sync_credentials_and_exact_storage_prefix() -> None:
@@ -75,9 +77,7 @@ def test_ecs_runtime_isolates_sync_credentials_and_exact_storage_prefix() -> Non
         prefix,
         f"{prefix}*",
     ]
-    assert policy["Statement"][1]["Resource"] == [
-        f"arn:aws:s3:::workspace-bucket/{prefix}*"
-    ]
+    assert policy["Statement"][1]["Resource"] == [f"arn:aws:s3:::workspace-bucket/{prefix}*"]
 
     put = clients["s3"].put
     assert put is not None

@@ -150,6 +150,37 @@ Resources:
         - {IpProtocol: tcp, FromPort: 443, ToPort: 443, CidrIp: 0.0.0.0/0}
         - {IpProtocol: udp, FromPort: 53, ToPort: 53, CidrIp: !Ref VpcCidr}
         - {IpProtocol: tcp, FromPort: 53, ToPort: 53, CidrIp: !Ref VpcCidr}
+  AgentCoreSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Bedrock AgentCore runtimes with HTTPS, VPC DNS, and S3 Files access
+      VpcId: !Ref Vpc
+      SecurityGroupEgress:
+        - {IpProtocol: tcp, FromPort: 443, ToPort: 443, CidrIp: 0.0.0.0/0}
+        - {IpProtocol: udp, FromPort: 53, ToPort: 53, CidrIp: !Ref VpcCidr}
+        - {IpProtocol: tcp, FromPort: 53, ToPort: 53, CidrIp: !Ref VpcCidr}
+  AgentCoreMountTargetSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: S3 Files mount targets reachable only from AgentCore runtimes
+      VpcId: !Ref Vpc
+      SecurityGroupEgress: []
+  AgentCoreToS3Files:
+    Type: AWS::EC2::SecurityGroupEgress
+    Properties:
+      GroupId: !Ref AgentCoreSecurityGroup
+      IpProtocol: tcp
+      FromPort: 2049
+      ToPort: 2049
+      DestinationSecurityGroupId: !Ref AgentCoreMountTargetSecurityGroup
+  S3FilesFromAgentCore:
+    Type: AWS::EC2::SecurityGroupIngress
+    Properties:
+      GroupId: !Ref AgentCoreMountTargetSecurityGroup
+      IpProtocol: tcp
+      FromPort: 2049
+      ToPort: 2049
+      SourceSecurityGroupId: !Ref AgentCoreSecurityGroup
   WorkerSecurityGroup:
     Type: AWS::EC2::SecurityGroup
     Properties: {GroupDescription: Aurinara Platform clinical workers, VpcId: !Ref Vpc}
@@ -255,6 +286,8 @@ Outputs:
   AlbSecurityGroupId: {Value: !Ref AlbSecurityGroup}
   ApiSecurityGroupId: {Value: !Ref ApiSecurityGroup}
   WorkspaceSecurityGroupId: {Value: !Ref WorkspaceSecurityGroup}
+  AgentCoreSecurityGroupId: {Value: !Ref AgentCoreSecurityGroup}
+  AgentCoreMountTargetSecurityGroupId: {Value: !Ref AgentCoreMountTargetSecurityGroup}
   WorkerSecurityGroupId: {Value: !Ref WorkerSecurityGroup}
   OfficeSecurityGroupId: {Value: !Ref OfficeSecurityGroup}
   RunnerSecurityGroupId: {Value: !Ref RunnerSecurityGroup}

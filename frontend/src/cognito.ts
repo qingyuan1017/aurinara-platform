@@ -4,7 +4,7 @@ import {
   CognitoUserPool,
   type CognitoUserSession,
 } from 'amazon-cognito-identity-js'
-import { clearToken, setToken } from './auth'
+import { clearToken, setTokens } from './auth'
 
 const region = import.meta.env.VITE_COGNITO_REGION?.trim()
 const userPoolId = import.meta.env.VITE_COGNITO_USER_POOL_ID?.trim()
@@ -24,8 +24,11 @@ function user(username: string): CognitoUser {
 }
 
 function storeSession(session: CognitoUserSession): void {
-  // ID tokens carry the app-client audience required by the platform API.
-  setToken(session.getIdToken().getJwtToken())
+  // The platform API authenticates the ID token; AgentCore authenticates the access token.
+  setTokens(
+    session.getIdToken().getJwtToken(),
+    session.getAccessToken().getJwtToken(),
+  )
 }
 
 export function signInWithPassword(email: string, password: string): Promise<void> {

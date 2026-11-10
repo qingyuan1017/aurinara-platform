@@ -36,7 +36,11 @@ class Settings(BaseSettings):
         "aurinara=aurinara,clinical-artifact-platform;"
         "aurinara-edc=aurinara-edc,aurinara-edc-api,clinical-edc"
     )
+    playground_service_client_products: str = (
+        "aurinara-api=aurinara;aurinara-edc-api=aurinara-edc"
+    )
     playground_runtime_timeout_seconds: int = 600
+    playground_service_response_max_bytes: int = 1_048_576
 
     workspace_enabled: bool = False
     workspace_runtime_mode: Literal["disabled", "static", "ecs"] = "static"
@@ -147,6 +151,20 @@ class Settings(BaseSettings):
         return mapping
 
     @property
+    def playground_service_client_product_map(self) -> dict[str, str]:
+        mapping: dict[str, str] = {}
+        for group in self.playground_service_client_products.split(";"):
+            if not group.strip():
+                continue
+            client_id, separator, product = group.partition("=")
+            if not separator or not client_id.strip() or not product.strip():
+                raise ValueError(
+                    "playground service clients must use client-id=product;..."
+                )
+            mapping[client_id.strip()] = product.strip()
+        return mapping
+
+    @property
     def workspace_audience_products(self) -> dict[str, str]:
         mapping: dict[str, str] = {}
         for group in self.workspace_product_audiences.split(";"):
@@ -186,6 +204,7 @@ class Settings(BaseSettings):
         "onlyoffice_session_ttl_seconds",
         "onlyoffice_max_output_bytes",
         "playground_runtime_timeout_seconds",
+        "playground_service_response_max_bytes",
         "workspace_session_seconds",
         "workspace_sync_credential_seconds",
         "workspace_launch_grant_seconds",

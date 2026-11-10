@@ -8,6 +8,21 @@ study/site-scoped authorization decisions, and immutable cross-product objects.
 Product databases never import this service's ORM models and never receive object-store
 credentials or keys.
 
+## Backend layout
+
+The Python backend uses feature-first packages under `src/aurinara_platform`:
+
+- `core/` contains shared configuration, authentication, persistence, storage, common
+  schemas, and cross-cutting control-plane services.
+- `playground/` owns the Playground API, schemas, and service logic.
+- `repository/` owns the Repository API, service logic, rich-file processing, and worker.
+- `workspace/` owns the Workspace API, service logic, proxy, runtime, and Repository sync.
+- `main.py` is the composition root that wires the feature packages into FastAPI.
+
+Feature packages may depend on `core`; cross-feature dependencies should be explicit and
+kept at the service boundary. New feature-specific API, schema, and service code belongs in
+its feature package rather than the package root.
+
 ## Playground
 
 Platform owns the shared Playground agent catalog and durable conversation metadata.
@@ -15,8 +30,10 @@ Each catalog agent has a platform-generated UUID and one unique AgentCore runtim
 updating that ARN on the existing record preserves its conversations and approval audit.
 The display name is editable, and the qualifier selects the runtime endpoint version.
 Each signed-in product user sees only enabled agents assigned to that token's product
-audience. Platform forwards the user's bearer token directly to the selected AgentCore
-runtime, normalizes its streamed events, and records each approve-once or deny decision.
+audience. The console authenticates Platform with the user's ID token and sends the matching
+Cognito access token only on agent invocations. Platform binds both tokens to the same user
+and app client before forwarding the access token to AgentCore, normalizes streamed events,
+and records each approve-once or deny decision.
 AgentCore Memory stores message history and supplies semantic, preference, summary, and
 episodic recall under the same user and runtime-session identifiers. Platform discovers a
 single active memory automatically; set a catalog entry's memory ID explicitly when an
@@ -27,6 +44,21 @@ their own authorization, validation, transaction, and audit rules.
 System administrators manage the catalog with `platform.role.manage`. Configure
 `PLAYGROUND_PRODUCT_AUDIENCES` as `product=audience,...` groups and point each product
 frontend's `VITE_PLATFORM_API_BASE_URL` at this service.
+
+Catalog entries also record capabilities and a monotonic revision. Agents with capability
+`clinical_proposal_v1` are available to product services through the strict service contract:
+
+```text
+GET  /v1/playground/service/agents
+GET  /v1/playground/service/agents/{agent_id}
+POST /v1/playground/service/invocations
+```
+
+These endpoints require an allow-listed Cognito service access token. Platform derives the
+product from `PLAYGROUND_SERVICE_CLIENT_PRODUCTS`; product is never caller-supplied. Invocation
+requires the exact catalog revision, forwards the same bearer token to AgentCore, validates the
+bounded `1.0.0` response envelope, and returns output plus checksum and Runtime session
+provenance. Runtime ARNs remain administrator-only.
 
 ## Central Repository
 
@@ -110,8 +142,9 @@ development.
 
 The independent React console lives in `frontend/` and uses Cognito managed login with
 authorization code + PKCE. Cognito uses a public development app client without a client
-secret and sends the ID token to the platform API. The console never receives service
-credentials, object-store credentials, or storage keys.
+secret and sends the ID token to the platform API. It keeps the Cognito access token in
+session storage solely for user-bound AgentCore invocation. The console never receives
+service credentials, object-store credentials, or storage keys.
 
 ```powershell
 cd frontend
@@ -134,18 +167,12 @@ Enable bucket versioning, access logging, private network policy, encryption, an
 Lock in environment infrastructure. The local Compose stack enables versioning; production
 can select `AES256` or `aws:kms` and optional governance/compliance retention settings.
 
-## Bootstrap and migration
+## Bootstrap
 
-Export reviewed data from the product-specific migration tools and import it atomically:
-
-```powershell
-python scripts/import_snapshot.py .\migration\reviewed-control-plane-snapshot.json
-```
-
-The snapshot uses schema version `1.0.0` and contains users, studies, roles with explicit
-namespaced permissions, and scoped assignments. Existing UUIDs are preserved. Any UUID,
-OIDC subject, or study-code conflict aborts the transaction; the importer never guesses a
-match. Re-running an identical snapshot is idempotent.
+The current pre-compatibility baseline starts from a new Platform database. It does not
+import legacy product identities, studies, role assignments, or object locators. Provision
+canonical users and studies through Platform, register each product's permission catalog,
+and let product projection workers consume the resulting events.
 
 EDC and Aurinara register only their product-owned permission vocabularies through
 `PUT /v1/products/{product}/permissions`. Platform owns role keys, names, scopes, status,
@@ -161,8 +188,8 @@ service account. Access management lists those active Sites by name and persists
 Product API service accounts are normal registered OIDC identities. Grant them
 `platform.authorization.decide` and only their product's object permissions. Aurinara
 uses `aurinara.artifacts.read`, `aurinara.artifacts.write`, and
-`aurinara.permission.sync`; EDC uses `edc.permission.sync` and `edc.site.sync`. End-user tokens are
-never exchanged for bucket credentials.
+`aurinara.permission.sync`; EDC uses `edc.permission.sync`, `edc.site.sync`, and
+`edc.file.upload`. End-user tokens are never exchanged for bucket credentials.
 
 Run `python scripts/publish_outbox.py --watch` from a supervised worker. The local
 Compose stack provides the equivalent `outbox-publisher` service, so
@@ -191,7 +218,7 @@ For this local stack, configure each product with:
 
 ```dotenv
 PLATFORM_CONTROL_PLANE_URL=http://127.0.0.1:8002
-PLATFORM_AUTHORIZATION_MODE=shadow
+PLATFORM_AUTHORIZATION_MODE=enforced
 PLATFORM_SERVICE_TOKEN_URL=https://<cognito-domain>/oauth2/token
 PLATFORM_SERVICE_SCOPE=https://aurinara-platform.local/service
 PLATFORM_SERVICE_RESOURCE=https://aurinara-platform.local
@@ -201,7 +228,7 @@ PLATFORM_EVENT_ENDPOINT_URL=http://127.0.0.1:4567
 
 Use `http://127.0.0.1:4567/000000000000/aurinara-platform-events` for Aurinara's queue
 and `http://127.0.0.1:4567/000000000000/aurinara-edc-platform-events` for EDC's queue.
-After applying each product's projection migration, run its projection worker in watch mode:
+After applying each product's current database baseline, run its projection worker in watch mode:
 
 ```powershell
 # aurinara/
@@ -211,14 +238,15 @@ After applying each product's projection migration, run its projection worker in
 .venv\Scripts\python.exe -m app.workers.platform_projection_worker --watch
 ```
 
-Keep authorization in `shadow` until decision mismatches have been reconciled. LocalStack,
-the default MinIO credentials, and the development malware-scanner bypass are local-only;
-production requires managed credentials, private networking, encryption, retention policy,
-and a required malware scanner.
+Provision canonical projections, memberships, service credentials, and object access before
+enabling product traffic. LocalStack, the default MinIO credentials, and the development
+malware-scanner bypass are local-only; production requires managed credentials, private
+networking, encryption, retention policy, and a required malware scanner.
 
 ## Rollout modes
 
-Integrating products support `disabled`, `shadow`, and `enforced` authorization modes.
-Start with `shadow`, reconcile every local/central mismatch, and move permission families
-to `enforced` only after the import report is clean. No legacy records or objects should be
-deleted during the rollback window.
+Integrating products support `disabled` for standalone operation and `enforced` for connected
+operation. Enforced mode treats Platform authorization and object storage as authoritative;
+disabled mode uses product-local authorization and storage. Products do not dual-read or
+fall back between providers, and an environment must select the same mode for Aurinara and
+EDC before accepting traffic.

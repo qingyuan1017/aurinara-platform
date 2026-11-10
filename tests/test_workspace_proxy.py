@@ -1,4 +1,4 @@
-from aurinara_platform.workspace_proxy import (
+from aurinara_platform.workspace.proxy import (
     WORKSPACE_SESSION_COOKIE,
     _request_headers,
     _response_headers,

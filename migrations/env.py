@@ -5,9 +5,9 @@ from logging.config import fileConfig
 from alembic import context
 from sqlalchemy import engine_from_config, pool
 
-from aurinara_platform import models  # noqa: F401
-from aurinara_platform.config import get_settings
-from aurinara_platform.database import Base
+from aurinara_platform.core import models  # noqa: F401
+from aurinara_platform.core.config import get_settings
+from aurinara_platform.core.database import Base
 
 config = context.config
 if config.config_file_name:

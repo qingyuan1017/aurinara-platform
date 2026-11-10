@@ -9,9 +9,9 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from aurinara_platform.api import get_current_user, get_principal, get_session
-from aurinara_platform.auth import Principal
-from aurinara_platform.models import (
+from aurinara_platform.core.api import get_current_user, get_principal, get_session
+from aurinara_platform.core.auth import Principal
+from aurinara_platform.core.models import (
     ObjectReference,
     ObjectStatus,
     RepositoryFileVersion,
@@ -20,10 +20,8 @@ from aurinara_platform.models import (
     StoredObject,
     User,
 )
-from aurinara_platform.problems import Problem
-from aurinara_platform.repository import RepositoryService
-from aurinara_platform.rich_repository import RichRepositoryService
-from aurinara_platform.schemas import (
+from aurinara_platform.core.problems import Problem
+from aurinara_platform.core.schemas import (
     DownloadResponse,
     ObjectReferenceCreate,
     OfficeSessionCreate,
@@ -53,7 +51,9 @@ from aurinara_platform.schemas import (
     UploadFinalize,
     UploadSessionCreate,
 )
-from aurinara_platform.services import ObjectService
+from aurinara_platform.core.services import ObjectService
+from aurinara_platform.repository.rich import RichRepositoryService
+from aurinara_platform.repository.service import RepositoryService
 
 router = APIRouter(tags=["repository"])
 

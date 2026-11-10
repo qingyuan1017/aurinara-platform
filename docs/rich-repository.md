@@ -4,7 +4,7 @@ Platform owns the Repository namespace, immutable object versions, authorization
 
 ## Version processing
 
-Every new `repository_file_versions` row receives a pending `repository_version_profiles` row and an idempotent `analyze:<version-id>` job. `python -m aurinara_platform.repository_worker` leases work with PostgreSQL `FOR UPDATE SKIP LOCKED`, detects the format from bytes, and updates the profile. Failed jobs use bounded exponential retry and a terminal failure state.
+Every new `repository_file_versions` row receives a pending `repository_version_profiles` row and an idempotent `analyze:<version-id>` job. `python -m aurinara_platform.repository.worker` leases work with PostgreSQL `FOR UPDATE SKIP LOCKED`, detects the format from bytes, and updates the profile. Failed jobs use bounded exponential retry and a terminal failure state.
 
 CSV analysis records encoding, delimiter, and header detection and creates a hidden canonical Parquet object. CSV and Parquet preview queries run in a bounded DuckDB process with quoted identifiers, bound values, and limits on pages, filters, and sorts. Interactive preview is capped at 1 GiB. Conversions and annotated PDF exports create derived sibling files and retain `derived_from_version_id` provenance.
 

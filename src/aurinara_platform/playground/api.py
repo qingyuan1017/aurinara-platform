@@ -4,24 +4,21 @@ from collections.abc import AsyncIterator
 from typing import Annotated, cast
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Header, Request
+from fastapi import APIRouter, Depends, Header, Request, status
 from fastapi.responses import StreamingResponse
 from fastapi.security import HTTPAuthorizationCredentials
 from sqlalchemy.orm import Session
 
-from aurinara_platform.api import bearer, get_principal, get_session
-from aurinara_platform.auth import Principal
-from aurinara_platform.playground import (
-    AgentCoreMemoryClient,
-    AgentCoreRuntimeClient,
-    PlaygroundService,
-    encode_sse,
-    normalize_runtime_event,
-)
-from aurinara_platform.playground_schemas import (
+from aurinara_platform.core.api import bearer, get_principal, get_session
+from aurinara_platform.core.auth import InvalidTokenError, Principal, TokenVerifier
+from aurinara_platform.core.problems import Problem
+from aurinara_platform.playground.schemas import (
     AgentAdminResponse,
     AgentCreate,
     AgentPatch,
+    AgentServiceInvocation,
+    AgentServiceInvocationResponse,
+    AgentServiceSummary,
     AgentSummary,
     ApprovalDecision,
     ConversationCreate,
@@ -30,7 +27,13 @@ from aurinara_platform.playground_schemas import (
     MessageCreate,
     MessageResponse,
 )
-from aurinara_platform.problems import Problem
+from aurinara_platform.playground.service import (
+    AgentCoreMemoryClient,
+    AgentCoreRuntimeClient,
+    PlaygroundService,
+    encode_sse,
+    normalize_runtime_event,
+)
 
 router = APIRouter(prefix="/playground", tags=["playground"])
 
@@ -55,6 +58,25 @@ def token_value(
     return credentials.credentials
 
 
+def agent_access_token(
+    request: Request,
+    principal: Annotated[Principal, Depends(get_principal)],
+    value: Annotated[str | None, Header(alias="X-AgentCore-Access-Token")] = None,
+) -> str:
+    if value is None:
+        raise Problem(
+            401,
+            "agent_access_token_required",
+            "A Cognito access token is required to invoke the agent runtime",
+        )
+    verifier = cast(TokenVerifier, request.app.state.token_verifier)
+    try:
+        verifier.verify_user_access_token(value, principal)
+    except InvalidTokenError as error:
+        raise Problem(401, "agent_access_token_invalid", str(error)) from error
+    return value
+
+
 @router.get("/agents", response_model=list[AgentSummary])
 def list_agents(
     session: Annotated[Session, Depends(get_session)],
@@ -62,6 +84,56 @@ def list_agents(
     service: Annotated[PlaygroundService, Depends(get_playground)],
 ) -> list[AgentSummary]:
     return [AgentSummary.model_validate(item) for item in service.list_agents(session, principal)]
+
+
+@router.get("/service/agents", response_model=list[AgentServiceSummary])
+def list_service_agents(
+    session: Annotated[Session, Depends(get_session)],
+    principal: Annotated[Principal, Depends(get_principal)],
+    service: Annotated[PlaygroundService, Depends(get_playground)],
+) -> list[AgentServiceSummary]:
+    return [
+        AgentServiceSummary.model_validate(item)
+        for item in service.list_service_agents(session, principal)
+    ]
+
+
+@router.get("/service/agents/{agent_id}", response_model=AgentServiceSummary)
+def get_service_agent(
+    agent_id: UUID,
+    session: Annotated[Session, Depends(get_session)],
+    principal: Annotated[Principal, Depends(get_principal)],
+    service: Annotated[PlaygroundService, Depends(get_playground)],
+) -> AgentServiceSummary:
+    return AgentServiceSummary.model_validate(service.service_agent(session, principal, agent_id))
+
+
+@router.post("/service/invocations", response_model=AgentServiceInvocationResponse)
+async def invoke_service_agent(
+    command: AgentServiceInvocation,
+    request: Request,
+    session: Annotated[Session, Depends(get_session)],
+    principal: Annotated[Principal, Depends(get_principal)],
+    access_token: Annotated[str, Depends(token_value)],
+    service: Annotated[PlaygroundService, Depends(get_playground)],
+    runtime: Annotated[AgentCoreRuntimeClient, Depends(get_runtime)],
+) -> AgentServiceInvocationResponse:
+    agent = service.service_agent(
+        session,
+        principal,
+        command.agent_id,
+        expected_revision=command.agent_revision,
+    )
+    # Runtime invocation is potentially long-running; retain no database transaction.
+    session.expunge(agent)
+    session.close()
+    return await runtime.invoke_proposal(
+        agent,
+        command,
+        access_token,
+        request.state.correlation_id,
+        request.app.state.settings.playground_service_response_max_bytes,
+    )
 
 
 @router.post("/conversations", response_model=ConversationResponse, status_code=201)
@@ -125,9 +197,17 @@ def update_conversation(
     )
 
 
-@router.get(
-    "/conversations/{conversation_id}/messages", response_model=list[MessageResponse]
-)
+@router.delete("/conversations/{conversation_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_conversation(
+    conversation_id: UUID,
+    session: Annotated[Session, Depends(get_session)],
+    principal: Annotated[Principal, Depends(get_principal)],
+    service: Annotated[PlaygroundService, Depends(get_playground)],
+) -> None:
+    service.delete_conversation(session, conversation_id, principal)
+
+
+@router.get("/conversations/{conversation_id}/messages", response_model=list[MessageResponse])
 def list_messages(
     conversation_id: UUID,
     session: Annotated[Session, Depends(get_session)],
@@ -145,7 +225,7 @@ async def send_message(
     command: MessageCreate,
     session: Annotated[Session, Depends(get_session)],
     principal: Annotated[Principal, Depends(get_principal)],
-    access_token: Annotated[str, Depends(token_value)],
+    access_token: Annotated[str, Depends(agent_access_token)],
     service: Annotated[PlaygroundService, Depends(get_playground)],
     runtime: Annotated[AgentCoreRuntimeClient, Depends(get_runtime)],
 ) -> StreamingResponse:
@@ -211,7 +291,7 @@ async def decide_approval(
     command: ApprovalDecision,
     session: Annotated[Session, Depends(get_session)],
     principal: Annotated[Principal, Depends(get_principal)],
-    access_token: Annotated[str, Depends(token_value)],
+    access_token: Annotated[str, Depends(agent_access_token)],
     service: Annotated[PlaygroundService, Depends(get_playground)],
     runtime: Annotated[AgentCoreRuntimeClient, Depends(get_runtime)],
 ) -> StreamingResponse:
@@ -328,3 +408,20 @@ def patch_agent(
     return AgentAdminResponse.model_validate(
         service.patch_agent(session, agent_id, command, principal, revision)
     )
+
+
+@router.delete("/admin/agents/{agent_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_agent(
+    agent_id: UUID,
+    session: Annotated[Session, Depends(get_session)],
+    principal: Annotated[Principal, Depends(get_principal)],
+    service: Annotated[PlaygroundService, Depends(get_playground)],
+    if_match: Annotated[str | None, Header(alias="If-Match")] = None,
+) -> None:
+    if if_match is None:
+        raise Problem(428, "if_match_required", "If-Match is required")
+    try:
+        revision = int(if_match.strip('"'))
+    except ValueError as error:
+        raise Problem(400, "invalid_if_match", "If-Match must contain a revision") from error
+    service.delete_agent(session, agent_id, principal, revision)

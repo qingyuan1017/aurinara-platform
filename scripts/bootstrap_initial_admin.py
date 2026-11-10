@@ -15,14 +15,21 @@ from uuid import NAMESPACE_URL, UUID, uuid5
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from aurinara_platform.config import get_settings
-from aurinara_platform.database import create_session_factory
-from aurinara_platform.default_access import (
+from aurinara_platform.core.config import get_settings
+from aurinara_platform.core.database import create_session_factory
+from aurinara_platform.core.default_access import (
     SYSTEM_ADMINISTRATOR_ROLE_ID,
     ensure_platform_access_defaults,
 )
-from aurinara_platform.models import PolicyState, Role, RoleAssignment, User, UserStatus, utc_now
-from aurinara_platform.services import _emit, _emit_platform_role_change
+from aurinara_platform.core.models import (
+    PolicyState,
+    Role,
+    RoleAssignment,
+    User,
+    UserStatus,
+    utc_now,
+)
+from aurinara_platform.core.services import _emit, _emit_platform_role_change
 
 PLATFORM_ADMIN_ROLE_ID = SYSTEM_ADMINISTRATOR_ROLE_ID
 

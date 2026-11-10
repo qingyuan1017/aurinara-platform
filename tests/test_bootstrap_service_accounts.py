@@ -1,7 +1,7 @@
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from aurinara_platform.models import Permission, Role, RoleAssignment, RolePermission, User
+from aurinara_platform.core.models import Permission, Role, RoleAssignment, RolePermission, User
 from scripts.bootstrap_service_accounts import _register, _stable_id
 
 

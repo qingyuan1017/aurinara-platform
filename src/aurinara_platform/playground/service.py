@@ -12,20 +12,28 @@ from uuid import UUID, uuid4
 
 import boto3
 import httpx
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from aurinara_platform.auth import Principal
-from aurinara_platform.config import Settings
-from aurinara_platform.models import (
+from aurinara_platform.core.auth import Principal
+from aurinara_platform.core.config import Settings
+from aurinara_platform.core.models import (
     PlaygroundAgent,
     PlaygroundApprovalEvent,
     PlaygroundConversation,
 )
-from aurinara_platform.playground_schemas import AgentCreate, AgentPatch, MessageResponse
-from aurinara_platform.problems import Problem
-from aurinara_platform.services import AuthorizationService
+from aurinara_platform.core.problems import Problem
+from aurinara_platform.core.services import AuthorizationService
+from aurinara_platform.playground.schemas import (
+    AgentCreate,
+    AgentPatch,
+    AgentRuntimeProposalResponse,
+    AgentServiceInvocation,
+    AgentServiceInvocationResponse,
+    AgentServiceSummary,
+    MessageResponse,
+)
 
 
 def product_for_principal(settings: Settings, principal: Principal) -> str:
@@ -34,6 +42,21 @@ def product_for_principal(settings: Settings, principal: Principal) -> str:
     product = settings.playground_audience_products.get(principal.audience)
     if product is None:
         raise Problem(403, "playground_product_unknown", "The token product is not configured")
+    return product
+
+
+def product_for_service_principal(settings: Settings, principal: Principal) -> str:
+    """Resolve product ownership from an allow-listed Cognito service client."""
+
+    if principal.audience is not None:
+        raise Problem(403, "playground_service_token_required", "A service token is required")
+    product = settings.playground_service_client_product_map.get(principal.subject)
+    if product is None:
+        raise Problem(
+            403,
+            "playground_service_client_unknown",
+            "The service client is not configured for Playground access",
+        )
     return product
 
 
@@ -51,9 +74,45 @@ class PlaygroundService:
         ).all()
         return [agent for agent in agents if product in agent.product_codes]
 
-    def list_admin_agents(
-        self, session: Session, principal: Principal
-    ) -> list[PlaygroundAgent]:
+    def list_service_agents(self, session: Session, principal: Principal) -> list[PlaygroundAgent]:
+        product = product_for_service_principal(self._settings, principal)
+        agents = session.scalars(
+            select(PlaygroundAgent)
+            .where(PlaygroundAgent.enabled.is_(True))
+            .order_by(PlaygroundAgent.name, PlaygroundAgent.id)
+        ).all()
+        return [
+            agent
+            for agent in agents
+            if product in agent.product_codes and "clinical_proposal_v1" in agent.capabilities
+        ]
+
+    def service_agent(
+        self,
+        session: Session,
+        principal: Principal,
+        agent_id: UUID,
+        *,
+        expected_revision: int | None = None,
+    ) -> PlaygroundAgent:
+        product = product_for_service_principal(self._settings, principal)
+        agent = session.get(PlaygroundAgent, agent_id)
+        if (
+            agent is None
+            or not agent.enabled
+            or product not in agent.product_codes
+            or "clinical_proposal_v1" not in agent.capabilities
+        ):
+            raise Problem(404, "agent_not_found", "The agent was not found")
+        if expected_revision is not None and agent.revision != expected_revision:
+            raise Problem(
+                409,
+                "agent_revision_stale",
+                "The selected agent revision has changed",
+            )
+        return agent
+
+    def list_admin_agents(self, session: Session, principal: Principal) -> list[PlaygroundAgent]:
         self._require_admin(session, principal)
         return list(session.scalars(select(PlaygroundAgent).order_by(PlaygroundAgent.name)).all())
 
@@ -99,6 +158,34 @@ class PlaygroundService:
                 "The AgentCore runtime ARN is already registered",
             ) from error
         return agent
+
+    def delete_agent(
+        self,
+        session: Session,
+        agent_id: UUID,
+        principal: Principal,
+        expected_revision: int,
+    ) -> None:
+        self._require_admin(session, principal)
+        agent = session.get(PlaygroundAgent, agent_id)
+        if agent is None:
+            raise Problem(404, "agent_not_found", "The agent was not found")
+        if agent.revision != expected_revision:
+            raise Problem(412, "revision_mismatch", "The agent has changed")
+
+        conversation_ids = select(PlaygroundConversation.id).where(
+            PlaygroundConversation.agent_id == agent.id
+        )
+        session.execute(
+            delete(PlaygroundApprovalEvent).where(
+                PlaygroundApprovalEvent.conversation_id.in_(conversation_ids)
+            )
+        )
+        session.execute(
+            delete(PlaygroundConversation).where(PlaygroundConversation.agent_id == agent.id)
+        )
+        session.delete(agent)
+        session.flush()
 
     def create_conversation(
         self,
@@ -187,6 +274,18 @@ class PlaygroundService:
                 conversation.pending_arguments_sha256 = None
         session.flush()
         return conversation
+
+    def delete_conversation(
+        self, session: Session, conversation_id: UUID, principal: Principal
+    ) -> None:
+        conversation = self.owned_conversation(session, conversation_id, principal)
+        session.execute(
+            delete(PlaygroundApprovalEvent).where(
+                PlaygroundApprovalEvent.conversation_id == conversation.id
+            )
+        )
+        session.delete(conversation)
+        session.flush()
 
     def begin_message(
         self, session: Session, conversation_id: UUID, principal: Principal
@@ -436,9 +535,7 @@ def _unwrap_memory_text(value: str) -> str:
     message = payload.get("message") if isinstance(payload, dict) else None
     content = message.get("content") if isinstance(message, dict) else None
     if isinstance(content, list):
-        return "".join(
-            str(item.get("text", "")) for item in content if isinstance(item, dict)
-        )
+        return "".join(str(item.get("text", "")) for item in content if isinstance(item, dict))
     return value
 
 
@@ -507,6 +604,85 @@ class AgentCoreRuntimeClient:
                 raise Problem(
                     502, "agent_unavailable", "The agent runtime is unavailable"
                 ) from error
+
+    async def invoke_proposal(
+        self,
+        agent: PlaygroundAgent,
+        command: AgentServiceInvocation,
+        bearer_token: str,
+        correlation_id: str,
+        response_max_bytes: int,
+    ) -> AgentServiceInvocationResponse:
+        """Perform a bounded, one-shot service invocation using the caller's Cognito token."""
+
+        runtime_session_id = f"aurinara-{command.operation_id}"
+        headers = {
+            "Authorization": f"Bearer {bearer_token}",
+            "Accept": "application/json",
+            "Content-Type": "application/json",
+            "X-Amzn-Bedrock-AgentCore-Runtime-Session-Id": runtime_session_id,
+            "X-Correlation-ID": correlation_id,
+        }
+        payload = {
+            "schema_version": command.schema_version,
+            "operation_id": str(command.operation_id),
+            "request": command.request.model_dump(mode="json"),
+            "generation_parameters": command.generation_parameters.model_dump(mode="json"),
+        }
+        async with self._client_factory(timeout=self._timeout_seconds) as client:
+            try:
+                async with client.stream(
+                    "POST", self._url(agent), headers=headers, json=payload
+                ) as response:
+                    response.raise_for_status()
+                    content_type = response.headers.get("content-type", "").split(";", 1)[0]
+                    if content_type != "application/json":
+                        raise Problem(
+                            502,
+                            "agent_response_invalid",
+                            "The agent must return application/json",
+                        )
+                    body = bytearray()
+                    async for chunk in response.aiter_bytes():
+                        body.extend(chunk)
+                        if len(body) > response_max_bytes:
+                            raise Problem(
+                                502,
+                                "agent_response_too_large",
+                                "The agent response exceeded the configured limit",
+                            )
+                    trace_id = response.headers.get("X-Amzn-Trace-Id")
+            except Problem:
+                raise
+            except httpx.TimeoutException as error:
+                raise Problem(504, "agent_timeout", "The agent did not respond in time") from error
+            except httpx.HTTPStatusError as error:
+                raise Problem(
+                    502,
+                    "agent_runtime_error",
+                    "The agent runtime rejected the request",
+                ) from error
+            except httpx.HTTPError as error:
+                raise Problem(
+                    502, "agent_unavailable", "The agent runtime is unavailable"
+                ) from error
+
+        try:
+            runtime_response = AgentRuntimeProposalResponse.model_validate_json(body)
+        except ValueError as error:
+            raise Problem(
+                502,
+                "agent_response_invalid",
+                "The agent returned an invalid proposal response",
+            ) from error
+        return AgentServiceInvocationResponse(
+            agent=AgentServiceSummary.model_validate(agent),
+            output=runtime_response.output,
+            response_checksum=hashlib.sha256(bytes(body)).hexdigest(),
+            usage=runtime_response.usage,
+            runtime_session_id=runtime_session_id,
+            trace_id=trace_id,
+        )
 
 
 async def _iter_sse_json(response: httpx.Response) -> AsyncIterator[dict[str, object]]:

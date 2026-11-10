@@ -14,9 +14,9 @@ from uuid import UUID
 from sqlalchemy import delete, exists, select, text
 from sqlalchemy.orm import Session
 
-from aurinara_platform.auth import Principal
-from aurinara_platform.config import Settings
-from aurinara_platform.models import (
+from aurinara_platform.core.auth import Principal
+from aurinara_platform.core.config import Settings
+from aurinara_platform.core.models import (
     Role,
     RoleAssignment,
     User,
@@ -25,14 +25,14 @@ from aurinara_platform.models import (
     WorkspaceLaunchGrant,
     WorkspaceProxySession,
 )
-from aurinara_platform.problems import Problem
-from aurinara_platform.workspace_runtime import (
+from aurinara_platform.core.problems import Problem
+from aurinara_platform.workspace.runtime import (
     WorkspaceCapacityError,
     WorkspaceRuntime,
     WorkspaceRuntimeError,
     callback_token,
 )
-from aurinara_platform.workspace_schemas import (
+from aurinara_platform.workspace.schemas import (
     WorkspaceLaunch,
     WorkspaceState,
     WorkspaceSyncHeartbeat,
@@ -487,9 +487,7 @@ class WorkspaceService:
             return None
         self._require_user_access(session, workspace.owner_user_id, workspace.product)
         raw_token = callback_token(self._settings, workspace.id, workspace.generation)
-        if not hmac.compare_digest(
-            workspace.callback_token_sha256 or "", _token_hash(raw_token)
-        ):
+        if not hmac.compare_digest(workspace.callback_token_sha256 or "", _token_hash(raw_token)):
             raise Problem(403, "workspace_callback_invalid", "The callback token is invalid")
         return workspace, raw_token
 

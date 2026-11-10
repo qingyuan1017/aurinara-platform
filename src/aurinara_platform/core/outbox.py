@@ -9,8 +9,8 @@ import boto3
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session, sessionmaker
 
-from aurinara_platform.config import Settings
-from aurinara_platform.models import OutboxEvent
+from aurinara_platform.core.config import Settings
+from aurinara_platform.core.models import OutboxEvent
 
 
 class EventPublisher(Protocol):

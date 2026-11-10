@@ -3,9 +3,9 @@
 import argparse
 import time
 
-from aurinara_platform.config import get_settings
-from aurinara_platform.database import create_session_factory
-from aurinara_platform.outbox import EventBridgePublisher, publish_once
+from aurinara_platform.core.config import get_settings
+from aurinara_platform.core.database import create_session_factory
+from aurinara_platform.core.outbox import EventBridgePublisher, publish_once
 
 
 def main() -> None:

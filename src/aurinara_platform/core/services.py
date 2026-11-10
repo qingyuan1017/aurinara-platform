@@ -7,16 +7,16 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
-from aurinara_platform.auth import Principal
-from aurinara_platform.config import Settings
-from aurinara_platform.default_access import (
+from aurinara_platform.core.auth import Principal
+from aurinara_platform.core.config import Settings
+from aurinara_platform.core.default_access import (
     PLATFORM_STUDY_OWNER_ROLE_ID,
     SYSTEM_ADMINISTRATOR_ROLE_ID,
     ensure_platform_access_defaults,
     ensure_product_role_defaults,
     study_owner_roles,
 )
-from aurinara_platform.models import (
+from aurinara_platform.core.models import (
     ObjectReference,
     ObjectStatus,
     OutboxEvent,
@@ -36,8 +36,8 @@ from aurinara_platform.models import (
     UserStatus,
     utc_now,
 )
-from aurinara_platform.problems import Problem
-from aurinara_platform.schemas import (
+from aurinara_platform.core.problems import Problem
+from aurinara_platform.core.schemas import (
     AuthorizationDecisionRequest,
     AuthorizationDecisionResponse,
     MembershipReplace,
@@ -56,7 +56,7 @@ from aurinara_platform.schemas import (
     UserCreate,
     UserPatch,
 )
-from aurinara_platform.storage import MalwareScanner, ObjectStorage, checksum_key
+from aurinara_platform.core.storage import MalwareScanner, ObjectStorage, checksum_key
 
 
 def resolve_user(session: Session, principal: Principal, settings: Settings | None = None) -> User:

@@ -5,9 +5,9 @@ from uuid import UUID
 import pytest
 from sqlalchemy.orm import Session
 
-from aurinara_platform.auth import Principal
-from aurinara_platform.config import Settings
-from aurinara_platform.models import (
+from aurinara_platform.core.auth import Principal
+from aurinara_platform.core.config import Settings
+from aurinara_platform.core.models import (
     ObjectReference,
     Permission,
     PolicyState,
@@ -18,10 +18,14 @@ from aurinara_platform.models import (
     Study,
     User,
 )
-from aurinara_platform.problems import Problem
-from aurinara_platform.schemas import ObjectReferenceCreate, UploadFinalize, UploadSessionCreate
-from aurinara_platform.services import AuthorizationService, ObjectService
-from aurinara_platform.storage import ObjectFacts
+from aurinara_platform.core.problems import Problem
+from aurinara_platform.core.schemas import (
+    ObjectReferenceCreate,
+    UploadFinalize,
+    UploadSessionCreate,
+)
+from aurinara_platform.core.services import AuthorizationService, ObjectService
+from aurinara_platform.core.storage import ObjectFacts
 
 
 @dataclass

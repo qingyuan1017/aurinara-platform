@@ -2,7 +2,7 @@ import pytest
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from aurinara_platform.models import (
+from aurinara_platform.core.models import (
     OutboxEvent,
     Permission,
     PolicyState,

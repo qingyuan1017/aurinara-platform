@@ -12,7 +12,7 @@ from uuid import UUID
 import boto3
 from botocore.exceptions import BotoCoreError, ClientError
 
-from aurinara_platform.config import Settings
+from aurinara_platform.core.config import Settings
 
 RuntimeStatus = Literal["pending", "running", "stopping", "stopped", "failed"]
 
@@ -214,9 +214,7 @@ class EcsWorkspaceRuntime:
             "WORKSPACE_BUCKET": self._settings.workspace_bucket,
             "WORKSPACE_PREFIX": storage_prefix,
             "WORKSPACE_QUOTA_BYTES": str(self._settings.workspace_quota_bytes),
-            "WORKSPACE_SYNC_INTERVAL_SECONDS": str(
-                self._settings.workspace_sync_interval_seconds
-            ),
+            "WORKSPACE_SYNC_INTERVAL_SECONDS": str(self._settings.workspace_sync_interval_seconds),
             "WORKSPACE_CALLBACK_URL": (
                 f"{self._settings.workspace_callback_base_url.rstrip('/')}"
                 f"{self._settings.api_prefix}/internal/workspaces/{workspace_id}/sync"

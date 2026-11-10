@@ -4,16 +4,15 @@ from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker
 
-from aurinara_platform.auth import InvalidTokenError, Principal
-from aurinara_platform.config import Settings
-from aurinara_platform.default_access import (
+from aurinara_platform.core.auth import InvalidTokenError, Principal
+from aurinara_platform.core.config import Settings
+from aurinara_platform.core.default_access import (
     REGISTERED_STUDY_CREATOR_ROLE_ID,
     SYSTEM_ADMINISTRATOR_ROLE_ID,
     ensure_platform_access_defaults,
     ensure_registered_study_creator,
 )
-from aurinara_platform.main import create_app
-from aurinara_platform.models import (
+from aurinara_platform.core.models import (
     Permission,
     PolicyState,
     Role,
@@ -23,7 +22,8 @@ from aurinara_platform.models import (
     Study,
     User,
 )
-from aurinara_platform.storage import ObjectFacts
+from aurinara_platform.core.storage import ObjectFacts
+from aurinara_platform.main import create_app
 
 
 class FakeVerifier:

@@ -6,10 +6,9 @@ from uuid import UUID
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
-from aurinara_platform.auth import InvalidTokenError, Principal
-from aurinara_platform.config import Settings
-from aurinara_platform.main import create_app
-from aurinara_platform.models import (
+from aurinara_platform.core.auth import InvalidTokenError, Principal
+from aurinara_platform.core.config import Settings
+from aurinara_platform.core.models import (
     ObjectReference,
     Permission,
     PolicyState,
@@ -25,8 +24,9 @@ from aurinara_platform.models import (
     WorkspaceLaunchGrant,
     WorkspaceProxySession,
 )
-from aurinara_platform.storage import ObjectFacts
-from aurinara_platform.workspace_runtime import RuntimeInspection, RuntimeStart
+from aurinara_platform.core.storage import ObjectFacts
+from aurinara_platform.main import create_app
+from aurinara_platform.workspace.runtime import RuntimeInspection, RuntimeStart
 
 
 class WorkspaceVerifier:
@@ -158,9 +158,7 @@ def _client(session_factory, *, environment: str = "test", storage=None):
         denied_user = User(issuer="issuer", subject="denied-user")
         platform_role = Role(product="platform", name="Platform User", status="active")
         artifact_role = Role(product="aurinara", name="Aurinara User", status="active")
-        session.add_all(
-            [platform_user, artifact_user, denied_user, platform_role, artifact_role]
-        )
+        session.add_all([platform_user, artifact_user, denied_user, platform_role, artifact_role])
         session.flush()
         session.add_all(
             [

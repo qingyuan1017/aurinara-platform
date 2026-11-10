@@ -1,52 +1,90 @@
+import json
+from uuid import UUID
+
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
-from aurinara_platform.auth import Principal
-from aurinara_platform.config import Settings
-from aurinara_platform.default_access import (
+from aurinara_platform.core.auth import Principal
+from aurinara_platform.core.config import Settings
+from aurinara_platform.core.default_access import (
     SYSTEM_ADMINISTRATOR_ROLE_ID,
     ensure_platform_access_defaults,
 )
-from aurinara_platform.main import create_app
-from aurinara_platform.models import (
+from aurinara_platform.core.models import (
     PlaygroundAgent,
     PlaygroundApprovalEvent,
+    PlaygroundConversation,
     RoleAssignment,
     User,
 )
-from aurinara_platform.playground import (
+from aurinara_platform.core.problems import Problem
+from aurinara_platform.core.services import AuthorizationService
+from aurinara_platform.main import create_app
+from aurinara_platform.playground.schemas import (
+    AgentCreate,
+    AgentGenerationParameters,
+    AgentPatch,
+    AgentProposalRequest,
+    AgentServiceInvocation,
+)
+from aurinara_platform.playground.service import (
     AgentCoreMemoryClient,
+    AgentCoreRuntimeClient,
     PlaygroundService,
     encode_sse,
     normalize_runtime_event,
     product_for_principal,
+    product_for_service_principal,
 )
-from aurinara_platform.playground_schemas import AgentCreate, AgentPatch
-from aurinara_platform.problems import Problem
-from aurinara_platform.services import AuthorizationService
 
 
 class PlaygroundVerifier:
     def verify(self, token: str) -> Principal:
-        if token != "user-token":
-            raise AssertionError("unexpected token")
-        return Principal("issuer", "person", audience="artifact-client")
+        if token == "user-token":
+            return Principal("issuer", "person", audience="artifact-client")
+        if token == "service-token":
+            return Principal("issuer", "aurinara-api", audience=None)
+        raise AssertionError("unexpected token")
+
+    def verify_user_access_token(self, token: str, principal: Principal) -> None:
+        assert token == "agent-access-token"
+        assert principal == Principal("issuer", "person", audience="artifact-client")
 
 
 class FakeRuntime:
     async def stream(self, agent, runtime_session_id, payload, bearer_token, correlation_id):
         del agent, runtime_session_id, correlation_id
-        assert bearer_token == "user-token"
+        assert bearer_token == "agent-access-token"
         assert payload["prompt"] == "hello"
         yield {"event": {"contentBlockDelta": {"delta": {"text": "Hello"}}}}
         yield {"event": {"messageStop": {"stopReason": "end_turn"}}}
+
+    async def invoke_proposal(
+        self, agent, command, bearer_token, correlation_id, response_max_bytes
+    ):
+        del correlation_id, response_max_bytes
+        from aurinara_platform.playground.schemas import (
+            AgentServiceInvocationResponse,
+            AgentServiceSummary,
+        )
+
+        assert bearer_token == "service-token"
+        assert command.agent_revision == agent.revision
+        return AgentServiceInvocationResponse(
+            agent=AgentServiceSummary.model_validate(agent),
+            output={"proposal": "generated"},
+            response_checksum="a" * 64,
+            usage={"input_tokens": 12},
+            runtime_session_id=f"aurinara-{command.operation_id}",
+        )
 
 
 class FakeMemory:
     def list_messages(self, agent, conversation):
         del agent
-        from aurinara_platform.playground_schemas import MessageResponse
+        from aurinara_platform.playground.schemas import MessageResponse
 
         return [
             MessageResponse(
@@ -63,6 +101,7 @@ def _settings() -> Settings:
     return Settings(
         environment="test",
         playground_product_audiences="platform=platform-client;aurinara=artifact-client;aurinara-edc=edc-client",
+        playground_service_client_products="aurinara-api=aurinara",
     )
 
 
@@ -70,6 +109,7 @@ def _agent(name: str, products: list[str], *, enabled: bool = True) -> Playgroun
     return PlaygroundAgent(
         name=name.replace("-", " ").title(),
         product_codes=products,
+        capabilities=["playground", "clinical_proposal_v1"],
         runtime_arn=f"arn:aws:bedrock-agentcore:us-east-1:123456789012:runtime/{name}",
         memory_id="memory-1",
         runtime_qualifier="DEFAULT",
@@ -89,6 +129,13 @@ def test_catalog_and_conversation_are_product_and_owner_scoped(session) -> None:
 
     principal = Principal("issuer", "person-1", audience="artifact-client")
     assert product_for_principal(settings, principal) == "aurinara"
+    assert (
+        product_for_service_principal(settings, Principal("issuer", "aurinara-api", audience=None))
+        == "aurinara"
+    )
+    with pytest.raises(Problem) as user_denied:
+        product_for_service_principal(settings, principal)
+    assert user_denied.value.code == "playground_service_token_required"
     assert [agent.name for agent in service.list_agents(session, principal)] == [
         "Artifact Agent",
         "Shared Agent",
@@ -148,6 +195,12 @@ def test_each_mutation_approval_is_single_use_and_audited(session) -> None:
         service.approve(session, conversation.id, "interrupt-1", "approve", principal)
     assert replay.value.code == "approval_not_pending"
 
+    conversation_id = conversation.id
+    event_id = event.id
+    service.delete_conversation(session, conversation_id, principal)
+    assert session.get(PlaygroundConversation, conversation_id) is None
+    assert session.get(PlaygroundApprovalEvent, event_id) is None
+
 
 def test_only_platform_admin_can_manage_catalog(session) -> None:
     settings = _settings()
@@ -168,6 +221,7 @@ def test_only_platform_admin_can_manage_catalog(session) -> None:
     command = AgentCreate(
         name="Protocol Agent",
         product_codes=["aurinara"],
+        capabilities=["playground", "clinical_proposal_v1"],
         runtime_arn="arn:aws:bedrock-agentcore:us-east-1:123456789012:runtime/protocol-agent",
         enabled=True,
     )
@@ -183,8 +237,7 @@ def test_only_platform_admin_can_manage_catalog(session) -> None:
                 update={
                     "name": "Second Agent",
                     "runtime_arn": (
-                        "arn:aws:bedrock-agentcore:us-east-1:123456789012:runtime/"
-                        "second-agent"
+                        "arn:aws:bedrock-agentcore:us-east-1:123456789012:runtime/second-agent"
                     ),
                 }
             ),
@@ -198,9 +251,7 @@ def test_only_platform_admin_can_manage_catalog(session) -> None:
         Principal("issuer", "person", audience="artifact-client"),
         "correlation",
     )
-    replacement_arn = (
-        "arn:aws:bedrock-agentcore:us-east-1:123456789012:runtime/protocol-agent-v2"
-    )
+    replacement_arn = "arn:aws:bedrock-agentcore:us-east-1:123456789012:runtime/protocol-agent-v2"
     updated = service.patch_agent(
         session,
         created.id,
@@ -220,6 +271,42 @@ def test_only_platform_admin_can_manage_catalog(session) -> None:
             Principal("issuer", "admin", audience="platform-client"),
         )
     assert duplicate.value.code == "agent_runtime_conflict"
+
+
+def test_platform_admin_can_delete_agent_and_its_conversations(session) -> None:
+    settings = _settings()
+    service = PlaygroundService(settings, AuthorizationService(settings))
+    ensure_platform_access_defaults(session)
+    admin = User(issuer="issuer", subject="admin", email="admin@example.test")
+    agent = _agent("protocol-agent", ["aurinara"])
+    session.add_all([admin, agent])
+    session.flush()
+    session.add(
+        RoleAssignment(
+            user_id=admin.id,
+            role_id=SYSTEM_ADMINISTRATOR_ROLE_ID,
+            assigned_by=admin.id,
+        )
+    )
+    session.flush()
+    conversation = service.create_conversation(
+        session,
+        agent.id,
+        Principal("issuer", "person", audience="artifact-client"),
+        "correlation",
+    )
+    agent_id = agent.id
+    conversation_id = conversation.id
+
+    service.delete_agent(
+        session,
+        agent_id,
+        Principal("issuer", "admin", audience="platform-client"),
+        expected_revision=1,
+    )
+
+    assert session.get(PlaygroundAgent, agent_id) is None
+    assert session.get(PlaygroundConversation, conversation_id) is None
 
 
 def test_runtime_events_are_normalized_to_the_small_public_contract() -> None:
@@ -242,6 +329,59 @@ def test_runtime_events_are_normalized_to_the_small_public_contract() -> None:
         )
     ]
     assert encode_sse("completed", {"status": "completed"}).startswith(b"event: completed\n")
+
+
+@pytest.mark.anyio
+async def test_service_invocation_forwards_service_token() -> None:
+    agent = _agent("clinical-agent", ["aurinara"])
+    agent.id = UUID("00000000-0000-0000-0000-000000000122")
+    agent.revision = 1
+    operation_id = UUID("00000000-0000-0000-0000-000000000123")
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        assert request.headers["Authorization"] == "Bearer service-token"
+        assert request.headers["X-Amzn-Bedrock-AgentCore-Runtime-Session-Id"] == (
+            f"aurinara-{operation_id}"
+        )
+        payload = json.loads(request.content)
+        assert "model" not in payload
+        assert payload["operation_id"] == str(operation_id)
+        return httpx.Response(
+            200,
+            headers={"Content-Type": "application/json", "X-Amzn-Trace-Id": "trace-1"},
+            json={
+                "schema_version": "1.0.0",
+                "output": {"proposal": {}},
+                "usage": {"input_tokens": 5},
+            },
+        )
+
+    runtime = AgentCoreRuntimeClient(
+        5,
+        client_factory=lambda **_kwargs: httpx.AsyncClient(transport=httpx.MockTransport(handler)),
+    )
+    result = await runtime.invoke_proposal(
+        agent,
+        AgentServiceInvocation(
+            agent_id=agent.id,
+            agent_revision=agent.revision,
+            operation_id=operation_id,
+            request=AgentProposalRequest(
+                system_instruction="Return JSON.",
+                user_instruction="Draft a proposal.",
+                output_schema={"type": "object"},
+            ),
+            generation_parameters=AgentGenerationParameters(
+                temperature=0.1, max_output_tokens=1024
+            ),
+        ),
+        "service-token",
+        "correlation-1",
+        4096,
+    )
+    assert result.output == {"proposal": {}}
+    assert result.agent.revision == agent.revision
+    assert result.trace_id == "trace-1"
 
 
 def test_agentcore_memory_events_are_exposed_as_conversation_messages(session) -> None:
@@ -309,15 +449,25 @@ def test_http_boundary_streams_with_the_callers_bearer_token(session_factory) ->
     app.state.playground_runtime = FakeRuntime()
     app.state.playground_memory = FakeMemory()
     client = TestClient(app)
-    headers = {"Authorization": "Bearer user-token"}
+    platform_headers = {"Authorization": "Bearer user-token"}
+    headers = {**platform_headers, "X-AgentCore-Access-Token": "agent-access-token"}
 
-    listed = client.get("/v1/playground/agents", headers=headers)
+    listed = client.get("/v1/playground/agents", headers=platform_headers)
     assert listed.status_code == 200
     assert [item["id"] for item in listed.json()] == [str(agent_id)]
     created = client.post(
-        "/v1/playground/conversations", headers=headers, json={"agent_id": str(agent_id)}
+        "/v1/playground/conversations",
+        headers=platform_headers,
+        json={"agent_id": str(agent_id)},
     )
     assert created.status_code == 201
+    missing_access_token = client.post(
+        f"/v1/playground/conversations/{created.json()['id']}/messages",
+        headers=platform_headers,
+        json={"message": "hello"},
+    )
+    assert missing_access_token.status_code == 401
+    assert missing_access_token.json()["error"]["code"] == "agent_access_token_required"
     streamed = client.post(
         f"/v1/playground/conversations/{created.json()['id']}/messages",
         headers=headers,
@@ -328,12 +478,79 @@ def test_http_boundary_streams_with_the_callers_bearer_token(session_factory) ->
     assert 'data: {"text":"Hello"}' in streamed.text
     assert "event: completed" in streamed.text
     conversations = client.get(
-        f"/v1/playground/conversations?agent_id={agent_id}", headers=headers
+        f"/v1/playground/conversations?agent_id={agent_id}", headers=platform_headers
     )
     assert conversations.status_code == 200
     assert conversations.json()[0]["title"] == "hello"
     messages = client.get(
-        f"/v1/playground/conversations/{created.json()['id']}/messages", headers=headers
+        f"/v1/playground/conversations/{created.json()['id']}/messages",
+        headers=platform_headers,
     )
     assert messages.status_code == 200
     assert messages.json()[0]["content"] == "hello"
+    deleted = client.delete(
+        f"/v1/playground/conversations/{created.json()['id']}", headers=platform_headers
+    )
+    assert deleted.status_code == 204
+    missing = client.get(
+        f"/v1/playground/conversations/{created.json()['id']}", headers=platform_headers
+    )
+    assert missing.status_code == 404
+
+
+def test_service_catalog_and_invocation_use_service_identity(session_factory) -> None:
+    settings = _settings()
+    with session_factory.begin() as session:
+        agent = _agent("clinical-agent", ["aurinara"])
+        session.add(agent)
+        session.flush()
+        agent_id = agent.id
+        revision = agent.revision
+    app = create_app(
+        settings,
+        session_factory=session_factory,
+        token_verifier=PlaygroundVerifier(),
+        object_storage=object(),
+    )
+    app.state.playground_runtime = FakeRuntime()
+    client = TestClient(app)
+    headers = {"Authorization": "Bearer service-token"}
+
+    listed = client.get("/v1/playground/service/agents", headers=headers)
+    assert listed.status_code == 200
+    assert listed.json()[0]["id"] == str(agent_id)
+    invoked = client.post(
+        "/v1/playground/service/invocations",
+        headers=headers,
+        json={
+            "agent_id": str(agent_id),
+            "agent_revision": revision,
+            "operation_id": "00000000-0000-0000-0000-000000000123",
+            "request": {
+                "system_instruction": "Return JSON.",
+                "user_instruction": "Propose a specification.",
+                "output_schema": {"type": "object"},
+            },
+            "generation_parameters": {"temperature": 0.1, "max_output_tokens": 1024},
+        },
+    )
+    assert invoked.status_code == 200
+    assert invoked.json()["output"] == {"proposal": "generated"}
+
+    stale = client.post(
+        "/v1/playground/service/invocations",
+        headers=headers,
+        json={
+            "agent_id": str(agent_id),
+            "agent_revision": revision + 1,
+            "operation_id": "00000000-0000-0000-0000-000000000124",
+            "request": {
+                "system_instruction": "Return JSON.",
+                "user_instruction": "Propose a specification.",
+                "output_schema": {"type": "object"},
+            },
+            "generation_parameters": {"temperature": 0.1, "max_output_tokens": 1024},
+        },
+    )
+    assert stale.status_code == 409
+    assert stale.json()["error"]["code"] == "agent_revision_stale"

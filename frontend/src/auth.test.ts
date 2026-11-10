@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { completeLogin, getToken, sanitizeReturnTo } from './auth'
+import { completeLogin, getAgentAccessToken, getToken, sanitizeReturnTo } from './auth'
 
 class MemoryStorage {
   private values = new Map<string, string>()
@@ -33,7 +33,7 @@ describe('platform OIDC authentication', () => {
     vi.unstubAllGlobals()
   })
 
-  it('stores the ID token and restores the same-origin destination', async () => {
+  it('stores both tokens and restores the same-origin destination', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({
       access_token: 'access-token',
       id_token: 'id-token',
@@ -42,6 +42,7 @@ describe('platform OIDC authentication', () => {
     await expect(completeLogin('?code=authorization-code&state=expected-state'))
       .resolves.toBe('/#repository')
     expect(getToken()).toBe('id-token')
+    expect(getAgentAccessToken()).toBe('access-token')
   })
 
   it('rejects a token response that cannot authenticate a browser user', async () => {
@@ -52,6 +53,18 @@ describe('platform OIDC authentication', () => {
     await expect(completeLogin('?code=authorization-code&state=expected-state'))
       .rejects.toThrow('ID token')
     expect(getToken()).toBeNull()
+    expect(getAgentAccessToken()).toBeNull()
+  })
+
+  it('rejects a token response without an AgentCore access token', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({
+      id_token: 'id-token-only',
+    }), { status: 200, headers: { 'Content-Type': 'application/json' } })))
+
+    await expect(completeLogin('?code=authorization-code&state=expected-state'))
+      .rejects.toThrow('access token')
+    expect(getToken()).toBeNull()
+    expect(getAgentAccessToken()).toBeNull()
   })
 
   it('rejects cross-origin and callback return destinations', () => {

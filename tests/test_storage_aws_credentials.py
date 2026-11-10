@@ -1,7 +1,7 @@
 from pydantic import SecretStr
 
-from aurinara_platform.config import Settings
-from aurinara_platform.storage import S3ObjectStorage
+from aurinara_platform.core.config import Settings
+from aurinara_platform.core.storage import S3ObjectStorage
 
 
 def test_s3_storage_uses_task_role_chain_when_static_credentials_are_empty(monkeypatch):
@@ -12,7 +12,7 @@ def test_s3_storage_uses_task_role_chain_when_static_credentials_are_empty(monke
         captured.update(kwargs)
         return object()
 
-    monkeypatch.setattr("aurinara_platform.storage.boto3.client", fake_client)
+    monkeypatch.setattr("aurinara_platform.core.storage.boto3.client", fake_client)
     settings = Settings(
         object_store_endpoint="",
         object_store_access_key=SecretStr(""),

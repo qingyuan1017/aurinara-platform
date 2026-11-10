@@ -6,9 +6,9 @@ import argparse
 
 import boto3
 
-from aurinara_platform.config import get_settings
-from aurinara_platform.database import create_session_factory
-from aurinara_platform.identity_registration import (
+from aurinara_platform.core.config import get_settings
+from aurinara_platform.core.database import create_session_factory
+from aurinara_platform.core.identity_registration import (
     backfill_confirmed_identities,
     process_registration_messages,
 )

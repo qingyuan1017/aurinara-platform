@@ -7,9 +7,9 @@ import pytest
 from pypdf import PdfWriter
 from sqlalchemy import select
 
-from aurinara_platform.auth import Principal
-from aurinara_platform.config import Settings
-from aurinara_platform.models import (
+from aurinara_platform.core.auth import Principal
+from aurinara_platform.core.config import Settings
+from aurinara_platform.core.models import (
     RepositoryFileVersion,
     RepositoryJob,
     RepositoryNode,
@@ -19,13 +19,13 @@ from aurinara_platform.models import (
     Study,
     User,
 )
-from aurinara_platform.problems import Problem
-from aurinara_platform.rich_repository import RichRepositoryService
-from aurinara_platform.schemas import (
+from aurinara_platform.core.problems import Problem
+from aurinara_platform.core.schemas import (
     PdfAnnotationCreate,
     PdfAnnotationPatch,
     TabularPreviewResponse,
 )
+from aurinara_platform.repository.rich import RichRepositoryService
 
 
 class BytesStorage:
@@ -187,7 +187,7 @@ def test_analysis_jobs_are_idempotent_and_profiles_are_version_scoped(session) -
     session.add(version)
     session.flush()
 
-    from aurinara_platform.repository import RepositoryService
+    from aurinara_platform.repository.service import RepositoryService
 
     RepositoryService.queue_analysis(session, version)
     RepositoryService.queue_analysis(session, version)

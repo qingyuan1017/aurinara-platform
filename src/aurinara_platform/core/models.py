@@ -22,7 +22,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.types import JSON
 
-from aurinara_platform.database import Base
+from aurinara_platform.core.database import Base
 
 JsonType = JSON().with_variant(JSONB(), "postgresql")
 
@@ -151,6 +151,9 @@ class PlaygroundAgent(Base):
     name: Mapped[str] = mapped_column(String(120), nullable=False)
     description: Mapped[str | None] = mapped_column(Text)
     product_codes: Mapped[list[str]] = mapped_column(JsonType, nullable=False, default=list)
+    capabilities: Mapped[list[str]] = mapped_column(
+        JsonType, nullable=False, default=lambda: ["playground"]
+    )
     runtime_arn: Mapped[str] = mapped_column(String(512), nullable=False)
     memory_id: Mapped[str | None] = mapped_column(String(255))
     runtime_qualifier: Mapped[str] = mapped_column(String(100), nullable=False, default="DEFAULT")

@@ -7,7 +7,7 @@ import jwt
 from jwt import PyJWKClient
 from jwt.exceptions import PyJWTError
 
-from aurinara_platform.config import Settings
+from aurinara_platform.core.config import Settings
 
 
 class InvalidTokenError(RuntimeError):
@@ -26,6 +26,8 @@ class Principal:
 class TokenVerifier(Protocol):
     def verify(self, token: str) -> Principal: ...
 
+    def verify_user_access_token(self, token: str, principal: Principal) -> None: ...
+
 
 class JwksTokenVerifier:
     """Validate an OIDC access token locally through the issuer's JWKS."""
@@ -35,18 +37,7 @@ class JwksTokenVerifier:
         self._jwks = PyJWKClient(settings.oidc_jwks_url, cache_keys=True)
 
     def verify(self, token: str) -> Principal:
-        try:
-            signing_key = self._jwks.get_signing_key_from_jwt(token)
-            claims = jwt.decode(
-                token,
-                signing_key.key,
-                algorithms=self._settings.oidc_algorithm_list,
-                issuer=self._settings.oidc_issuer,
-                options={"require": ["iss", "sub", "iat", "exp"], "verify_aud": False},
-                leeway=self._settings.oidc_clock_skew_seconds,
-            )
-        except PyJWTError as error:
-            raise InvalidTokenError("The bearer token is invalid or expired") from error
+        claims = self._decode(token)
         issuer = claims.get("iss")
         subject = claims.get("sub")
         if not isinstance(issuer, str) or not isinstance(subject, str) or not subject:
@@ -65,6 +56,37 @@ class JwksTokenVerifier:
             display_name=display_name if isinstance(display_name, str) else None,
             audience=audience,
         )
+
+    def verify_user_access_token(self, token: str, principal: Principal) -> None:
+        claims = self._decode(token)
+        if claims.get("token_use") != "access":
+            raise InvalidTokenError("The AgentCore bearer token is not an access token")
+        issuer = claims.get("iss")
+        subject = claims.get("sub")
+        client_id = claims.get("client_id")
+        if issuer != principal.issuer or subject != principal.subject:
+            raise InvalidTokenError("The AgentCore bearer token does not match the signed-in user")
+        if (
+            not isinstance(client_id, str)
+            or principal.audience is None
+            or client_id != principal.audience
+            or client_id not in self._settings.oidc_user_audience_set
+        ):
+            raise InvalidTokenError("The AgentCore bearer token has an invalid client")
+
+    def _decode(self, token: str) -> dict[str, object]:
+        try:
+            signing_key = self._jwks.get_signing_key_from_jwt(token)
+            return jwt.decode(
+                token,
+                signing_key.key,
+                algorithms=self._settings.oidc_algorithm_list,
+                issuer=self._settings.oidc_issuer,
+                options={"require": ["iss", "sub", "iat", "exp"], "verify_aud": False},
+                leeway=self._settings.oidc_clock_skew_seconds,
+            )
+        except PyJWTError as error:
+            raise InvalidTokenError("The bearer token is invalid or expired") from error
 
     def _validate_user_token(self, claims: dict[str, object]) -> str:
         audience = claims.get("aud")

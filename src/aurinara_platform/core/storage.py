@@ -11,7 +11,7 @@ import boto3
 import httpx
 from botocore.config import Config
 
-from aurinara_platform.config import Settings
+from aurinara_platform.core.config import Settings
 
 
 @dataclass(frozen=True, slots=True)

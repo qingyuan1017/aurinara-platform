@@ -11,9 +11,9 @@ from uuid import UUID, uuid4
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from aurinara_platform.auth import Principal
-from aurinara_platform.config import Settings
-from aurinara_platform.models import (
+from aurinara_platform.core.auth import Principal
+from aurinara_platform.core.config import Settings
+from aurinara_platform.core.models import (
     ObjectReference,
     ObjectStatus,
     RepositoryFileVersion,
@@ -24,10 +24,10 @@ from aurinara_platform.models import (
     Workspace,
     utc_now,
 )
-from aurinara_platform.problems import Problem
-from aurinara_platform.repository import RepositoryService
-from aurinara_platform.schemas import RepositoryVersionCreate
-from aurinara_platform.storage import MalwareScanner, ObjectStorage, checksum_key
+from aurinara_platform.core.problems import Problem
+from aurinara_platform.core.schemas import RepositoryVersionCreate
+from aurinara_platform.core.storage import MalwareScanner, ObjectStorage, checksum_key
+from aurinara_platform.repository.service import RepositoryService
 
 _HIDDEN_SOURCE_STATUSES = frozenset({"pending", "rejected", "orphaned", "purged"})
 _UNSAFE_PATH_CHARS = re.compile(r'[<>:"/\\|?*]')
@@ -244,9 +244,7 @@ class WorkspaceRepositoryService:
             session.add(stored)
             session.flush()
             try:
-                self._storage.write_stream(
-                    key, chunks, media_type, sha256, size_bytes=size_bytes
-                )
+                self._storage.write_stream(key, chunks, media_type, sha256, size_bytes=size_bytes)
             except ValueError as error:
                 raise Problem(
                     422,

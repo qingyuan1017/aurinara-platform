@@ -7,21 +7,12 @@ from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 
 from aurinara_platform import __version__
-from aurinara_platform.api import router
-from aurinara_platform.auth import JwksTokenVerifier, TokenVerifier
-from aurinara_platform.config import Settings, get_settings
-from aurinara_platform.database import create_session_factory
-from aurinara_platform.playground import (
-    AgentCoreMemoryClient,
-    AgentCoreRuntimeClient,
-    PlaygroundService,
-)
-from aurinara_platform.playground_api import router as playground_router
-from aurinara_platform.problems import install_problem_handlers
-from aurinara_platform.repository import RepositoryService
-from aurinara_platform.repository_api import router as repository_router
-from aurinara_platform.rich_repository import RichRepositoryService
-from aurinara_platform.services import (
+from aurinara_platform.core.api import router
+from aurinara_platform.core.auth import JwksTokenVerifier, TokenVerifier
+from aurinara_platform.core.config import Settings, get_settings
+from aurinara_platform.core.database import create_session_factory
+from aurinara_platform.core.problems import install_problem_handlers
+from aurinara_platform.core.services import (
     AuthorizationService,
     MembershipService,
     ObjectService,
@@ -29,18 +20,27 @@ from aurinara_platform.services import (
     StudyService,
     UserService,
 )
-from aurinara_platform.storage import (
+from aurinara_platform.core.storage import (
     DevelopmentScanner,
     HttpMalwareScanner,
     MalwareScanner,
     ObjectStorage,
     S3ObjectStorage,
 )
-from aurinara_platform.workspace import WorkspaceProxyAuthorizer, WorkspaceService
-from aurinara_platform.workspace_api import internal_router as workspace_internal_router
-from aurinara_platform.workspace_api import router as workspace_router
-from aurinara_platform.workspace_repository import WorkspaceRepositoryService
-from aurinara_platform.workspace_runtime import WorkspaceRuntime, create_workspace_runtime
+from aurinara_platform.playground.api import router as playground_router
+from aurinara_platform.playground.service import (
+    AgentCoreMemoryClient,
+    AgentCoreRuntimeClient,
+    PlaygroundService,
+)
+from aurinara_platform.repository.api import router as repository_router
+from aurinara_platform.repository.rich import RichRepositoryService
+from aurinara_platform.repository.service import RepositoryService
+from aurinara_platform.workspace.api import internal_router as workspace_internal_router
+from aurinara_platform.workspace.api import router as workspace_router
+from aurinara_platform.workspace.repository import WorkspaceRepositoryService
+from aurinara_platform.workspace.runtime import WorkspaceRuntime, create_workspace_runtime
+from aurinara_platform.workspace.service import WorkspaceProxyAuthorizer, WorkspaceService
 
 
 def create_app(
@@ -106,6 +106,7 @@ def create_app(
             "If-Match",
             "Idempotency-Key",
             "X-Correlation-ID",
+            "X-AgentCore-Access-Token",
             "X-Request-ID",
         ],
         expose_headers=["ETag", "Location", "X-Correlation-ID", "X-Request-ID"],

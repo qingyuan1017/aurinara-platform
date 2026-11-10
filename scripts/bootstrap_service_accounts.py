@@ -6,9 +6,9 @@ from uuid import NAMESPACE_URL, UUID, uuid5
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from aurinara_platform.config import get_settings
-from aurinara_platform.database import create_session_factory
-from aurinara_platform.models import (
+from aurinara_platform.core.config import get_settings
+from aurinara_platform.core.database import create_session_factory
+from aurinara_platform.core.models import (
     Permission,
     PolicyState,
     Role,

@@ -3,15 +3,15 @@ from uuid import uuid4
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from aurinara_platform.config import Settings
-from aurinara_platform.default_access import (
+from aurinara_platform.core.config import Settings
+from aurinara_platform.core.default_access import (
     STUDY_ADMINISTRATOR_ROLE_ID,
     STUDY_VIEWER_ROLE_ID,
     SYSTEM_ADMINISTRATOR_ROLE_ID,
     ensure_platform_access_defaults,
     ensure_product_role_defaults,
 )
-from aurinara_platform.models import (
+from aurinara_platform.core.models import (
     Permission,
     PolicyState,
     Role,
@@ -21,8 +21,8 @@ from aurinara_platform.models import (
     Study,
     User,
 )
-from aurinara_platform.schemas import AuthorizationDecisionRequest
-from aurinara_platform.services import AuthorizationService
+from aurinara_platform.core.schemas import AuthorizationDecisionRequest
+from aurinara_platform.core.services import AuthorizationService
 
 
 def _request(user: User, action: str, study_id=None, site_id=None, product="edc"):

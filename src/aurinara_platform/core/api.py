@@ -9,12 +9,11 @@ from fastapi import APIRouter, Depends, Header, Query, Request, Response, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session, sessionmaker
 
-from aurinara_platform.auth import InvalidTokenError, Principal, TokenVerifier
-from aurinara_platform.config import Settings
-from aurinara_platform.models import StoredObject, User
-from aurinara_platform.problems import Problem
-from aurinara_platform.repository import RepositoryService
-from aurinara_platform.schemas import (
+from aurinara_platform.core.auth import InvalidTokenError, Principal, TokenVerifier
+from aurinara_platform.core.config import Settings
+from aurinara_platform.core.models import StoredObject, User
+from aurinara_platform.core.problems import Problem
+from aurinara_platform.core.schemas import (
     AuthorizationBatchRequest,
     AuthorizationBatchResponse,
     AuthorizationDecisionRequest,
@@ -46,7 +45,7 @@ from aurinara_platform.schemas import (
     UserPatch,
     UserResponse,
 )
-from aurinara_platform.services import (
+from aurinara_platform.core.services import (
     AuthorizationService,
     MembershipService,
     ObjectService,
@@ -55,6 +54,7 @@ from aurinara_platform.services import (
     UserService,
     resolve_user,
 )
+from aurinara_platform.repository.service import RepositoryService
 
 router = APIRouter()
 bearer = HTTPBearer(auto_error=False)
