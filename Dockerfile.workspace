@@ -3,7 +3,7 @@ FROM node:24-bookworm-slim@sha256:2dd9a4f758e173b65fee15388f7706af6fb01ef50cf7a2
 RUN npm install --global npm@12.2.1 \
     && npm install --prefix /opt/security-patches/code-server \
       --ignore-scripts --no-audit --no-fund --no-save \
-      basic-ftp@6.2.1 body-parser@2.4.0 follow-redirects@1.16.1 \
+      basic-ftp@6.2.1 body-parser@2.4.0 follow-redirects@1.16.2 \
     && npm install --prefix /opt/security-patches/vscode \
       --ignore-scripts --no-audit --no-fund --no-save \
       shell-quote@1.11.0 undici@7.30.1 zod@4.6.6 \
