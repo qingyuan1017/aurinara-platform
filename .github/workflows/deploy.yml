@@ -1,194 +1,144 @@
-name: Deploy AWS
+name: Deploy EC2 demo
+
 on:
-  push: {branches: [main]}
   workflow_dispatch:
-    inputs:
-      deploy_staging:
-        description: Deploy the temporary staging environment before production
-        required: false
-        default: false
-        type: boolean
-permissions: {contents: read, id-token: write}
-env: {AWS_REGION: us-east-1}
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: aurinara-platform-production-delivery
+  cancel-in-progress: false
+
+env:
+  AWS_REGION: us-east-1
+  AWS_ACCOUNT: '730335504220'
+  IMAGE_REPOSITORY: aurinara-platform/application
+  SITE_STACK: aurinara-platform-production
+  SITE_URL: https://platform.aurinara.com
+  HEALTH_PATH: /health/live
+  AUTH_PATH: /v1/me
+  RELEASE_DOCUMENT: AurinaraDemoRelease-platform
+
 jobs:
-  build:
+  production:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    environment: staging
-    outputs:
-      image: '${{ steps.digest.outputs.image }}'
-      workspace_image: '${{ steps.workspace_digest.outputs.image }}'
+    timeout-minutes: 60
+    environment: production
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: 22, cache: npm, cache-dependency-path: frontend/package-lock.json}
       - uses: aws-actions/configure-aws-credentials@v4
-        with: {role-to-assume: "${{ vars.AWS_DEPLOYMENT_ROLE_ARN || 'arn:aws:iam::730335504220:role/aurinara-platform-github-deployment' }}", aws-region: '${{ env.AWS_REGION }}'}
+        with:
+          role-to-assume: arn:aws:iam::730335504220:role/aurinara-demo-platform-github-deployment
+          aws-region: ${{ env.AWS_REGION }}
       - uses: aws-actions/amazon-ecr-login@v2
       - uses: docker/setup-buildx-action@v3
-      - run: docker buildx build --platform linux/amd64 --push -t "${{ vars.APPLICATION_REPOSITORY_URI || '730335504220.dkr.ecr.us-east-1.amazonaws.com/aurinara-platform/application' }}:${GITHUB_SHA}" .
-      - id: digest
-        run: echo "image=${{ vars.APPLICATION_REPOSITORY_URI || '730335504220.dkr.ecr.us-east-1.amazonaws.com/aurinara-platform/application' }}@$(aws ecr describe-images --repository-name aurinara-platform/application --image-ids imageTag=${GITHUB_SHA} --query 'imageDetails[0].imageDigest' --output text)" >> "$GITHUB_OUTPUT"
-      - run: docker buildx build --platform linux/amd64 --push -f Dockerfile.workspace -t "${{ vars.APPLICATION_REPOSITORY_URI || '730335504220.dkr.ecr.us-east-1.amazonaws.com/aurinara-platform/application' }}:workspace-${GITHUB_SHA}" .
-      - id: workspace_digest
-        run: echo "image=${{ vars.APPLICATION_REPOSITORY_URI || '730335504220.dkr.ecr.us-east-1.amazonaws.com/aurinara-platform/application' }}@$(aws ecr describe-images --repository-name aurinara-platform/application --image-ids imageTag=workspace-${GITHUB_SHA} --query 'imageDetails[0].imageDigest' --output text)" >> "$GITHUB_OUTPUT"
-      - uses: anchore/sbom-action@v0
-        with: {image: '${{ steps.digest.outputs.image }}', artifact-name: platform-sbom.spdx.json}
-      - uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
-        with: {image-ref: '${{ steps.digest.outputs.image }}', severity: 'CRITICAL,HIGH', exit-code: '1', ignore-unfixed: true}
-      - uses: anchore/sbom-action@v0
-        with: {image: '${{ steps.workspace_digest.outputs.image }}', artifact-name: workspace-sbom.spdx.json}
-      - uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
-        with: {image-ref: '${{ steps.workspace_digest.outputs.image }}', severity: 'CRITICAL,HIGH', exit-code: '1', ignore-unfixed: true}
-  staging:
-    needs: build
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.deploy_staging }}
-    runs-on: ubuntu-latest
-    environment: staging
-    concurrency:
-      group: aurinara-platform-staging-delivery
-      cancel-in-progress: false
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with: {python-version: '3.13'}
-      - uses: actions/setup-node@v4
-        with: {node-version: 22, cache: npm, cache-dependency-path: frontend/package-lock.json}
-      - uses: aws-actions/configure-aws-credentials@v4
-        with: {role-to-assume: "${{ vars.AWS_DEPLOYMENT_ROLE_ARN || 'arn:aws:iam::730335504220:role/aurinara-platform-github-deployment' }}", aws-region: '${{ env.AWS_REGION }}'}
-      - name: Package and deploy foundation
-        env:
-          APPLICATION_IMAGE: ${{ needs.build.outputs.image }}
-          WORKSPACE_IMAGE: ${{ needs.build.outputs.workspace_image }}
-          BASE_DOMAIN: ${{ vars.BASE_DOMAIN || 'aurinara.com' }}
-          DNS_PROVIDER: ${{ vars.DNS_PROVIDER || 'cloudflare' }}
-          HOSTED_ZONE_ID: ${{ vars.HOSTED_ZONE_ID }}
-          CERTIFICATE_ARN: ${{ vars.CERTIFICATE_ARN || 'arn:aws:acm:us-east-1:730335504220:certificate/57c0420d-a384-43ae-97c2-e7a6bb461b6c' }}
-          COGNITO_DOMAIN_PREFIX: aurinara-730335504220-staging
-          SES_SOURCE_ARN: ${{ vars.SES_SOURCE_ARN }}
-          COGNITO_FROM_ADDRESS: ${{ vars.COGNITO_FROM_ADDRESS }}
-          MALWARE_SCANNER_URL: ${{ vars.MALWARE_SCANNER_URL }}
-          MALWARE_SCANNER_TOKEN_SECRET_ARN: ${{ vars.MALWARE_SCANNER_TOKEN_SECRET_ARN }}
-          PRIVATE_API_DNS_NAME: ${{ vars.PRIVATE_API_DNS_NAME }}
-          AURINARA_CONSUMER_VPC_CIDR: 10.40.0.0/16
-          EDC_CONSUMER_VPC_CIDR: 10.30.0.0/16
-          ALARM_EMAIL: ${{ vars.ALARM_EMAIL }}
-          CLOUDFORMATION_EXECUTION_ROLE_ARN: ${{ vars.CLOUDFORMATION_EXECUTION_ROLE_ARN || 'arn:aws:iam::730335504220:role/aurinara-platform-cloudformation-execution' }}
-          DEPLOYMENT_PROFILE: ${{ vars.DEPLOYMENT_PROFILE || 'budget' }}
+      - name: Resolve existing EC2 host, SPA, and identity settings
+        id: site
         run: |
-          bash scripts/aws-package-nested-templates.sh infra/cloudformation/environment.yaml "${{ vars.TEMPLATE_BUCKET_NAME || 'aurinara-platform-bootstrap-templatebucket-iynthwph0ib0' }}" "templates/${GITHUB_SHA}" packaged.yaml
-          bash scripts/aws-deploy-environment.sh aurinara-platform-staging staging 10.20.0.0/16 db.t4g.small
-      - name: Configure Cloudflare DNS-only CNAME
-        if: ${{ vars.DNS_PROVIDER != 'route53' }}
-        env: {CLOUDFLARE_API_TOKEN: '${{ secrets.CLOUDFLARE_API_TOKEN }}', CLOUDFLARE_ZONE_ID: '${{ vars.CLOUDFLARE_ZONE_ID }}', DEPLOYMENT_PROFILE: "${{ vars.DEPLOYMENT_PROFILE || 'budget' }}"}
+          output() {
+            local value
+            value=$(aws cloudformation describe-stacks --stack-name "$1" \
+              --query "Stacks[0].Outputs[?OutputKey=='$2'].OutputValue | [0]" --output text)
+            [[ -n "$value" && "$value" != None ]] || { echo "Missing $2 in $1" >&2; return 1; }
+            printf '%s' "$value"
+          }
+          [[ "$(aws sts get-caller-identity --query Account --output text)" == "$AWS_ACCOUNT" ]]
+          instance=$(output aurinara-demo-host InstanceId)
+          bucket=$(output "$SITE_STACK" FrontendBucketName)
+          distribution=$(output "$SITE_STACK" CloudFrontDistributionId)
+          actual_site=$(output "$SITE_STACK" ApplicationUrl)
+          [[ "$actual_site" == "$SITE_URL" && "$instance" =~ ^i-[0-9a-f]+$ ]]
+          curl --fail --silent --show-error --max-time 15 -D "${RUNNER_TEMP}/demo-origin" -o /dev/null "$SITE_URL$HEALTH_PATH"
+          grep -iq '^x-aurinara-demo-origin: ec2' "${RUNNER_TEMP}/demo-origin"
+          printf 'user_pool=%s\nclient=%s\nauthorize=%s\ntoken=%s\n' \
+            "$(output "$SITE_STACK" UserPoolId)" "$(output "$SITE_STACK" PlatformSpaClientId)" \
+            "$(output "$SITE_STACK" AuthorizeUrl)" "$(output "$SITE_STACK" TokenUrl)" >> "$GITHUB_OUTPUT"
+          printf 'instance=%s\nbucket=%s\ndistribution=%s\n' "$instance" "$bucket" "$distribution" >> "$GITHUB_OUTPUT"
+      - name: Build or reuse immutable x86 application image
+        id: image
         run: |
-          bash scripts/cloudflare-upsert-dns.sh aurinara-platform-staging
-          if [[ "$DEPLOYMENT_PROFILE" != budget ]]; then bash scripts/cloudflare-verify-privatelink.sh aurinara-platform-staging; fi
-      - name: Load identity outputs
-        run: |
-          output() { aws cloudformation describe-stacks --stack-name aurinara-platform-staging --query "Stacks[0].Outputs[?OutputKey=='$1'].OutputValue" --output text; }
-          echo "USER_POOL_ID=$(output UserPoolId)" >> "$GITHUB_ENV"
-          echo "PLATFORM_SPA_CLIENT_ID=$(output PlatformSpaClientId)" >> "$GITHUB_ENV"
-          echo "AUTHORIZE_URL=$(output AuthorizeUrl)" >> "$GITHUB_ENV"
-          echo "TOKEN_URL=$(output TokenUrl)" >> "$GITHUB_ENV"
-      - name: Build and publish console
-        working-directory: frontend
-        env:
-          VITE_API_BASE_URL: /v1
-          VITE_COGNITO_REGION: us-east-1
-          VITE_COGNITO_USER_POOL_ID: ${{ env.USER_POOL_ID }}
-          VITE_COGNITO_CLIENT_ID: ${{ env.PLATFORM_SPA_CLIENT_ID }}
-          VITE_OIDC_AUTHORIZE_URL: ${{ env.AUTHORIZE_URL }}
-          VITE_OIDC_TOKEN_URL: ${{ env.TOKEN_URL }}
-          VITE_OIDC_CLIENT_ID: ${{ env.PLATFORM_SPA_CLIENT_ID }}
-          VITE_OIDC_REDIRECT_URI: https://platform-staging.${{ vars.BASE_DOMAIN || 'aurinara.com' }}/auth/callback
-          VITE_OIDC_SCOPES: openid profile email
-          VITE_MANAGED_LOGIN_ONLY: 'true'
-        run: npm ci && npm run build
-      - name: Publish and smoke test
-        run: |
-          bucket=$(aws cloudformation describe-stacks --stack-name aurinara-platform-staging --query "Stacks[0].Outputs[?OutputKey=='FrontendBucketName'].OutputValue" --output text)
-          distribution=$(aws cloudformation describe-stacks --stack-name aurinara-platform-staging --query "Stacks[0].Outputs[?OutputKey=='CloudFrontDistributionId'].OutputValue" --output text)
-          aws s3 sync frontend/dist "s3://${bucket}" --delete
-          aws cloudfront create-invalidation --distribution-id "$distribution" --paths '/*'
-          curl --fail --retry 12 --retry-delay 10 "https://platform-staging.${{ vars.BASE_DOMAIN || 'aurinara.com' }}/health/live"
-  production:
-    needs: [build, staging]
-    if: ${{ always() && needs.build.result == 'success' && (needs.staging.result == 'success' || needs.staging.result == 'skipped') }}
-    runs-on: ubuntu-latest
-    environment: production
-    concurrency:
-      group: aurinara-platform-production-delivery
-      cancel-in-progress: false
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with: {python-version: '3.13'}
-      - uses: actions/setup-node@v4
-        with: {node-version: 22, cache: npm, cache-dependency-path: frontend/package-lock.json}
-      - uses: aws-actions/configure-aws-credentials@v4
-        with: {role-to-assume: "${{ vars.AWS_DEPLOYMENT_ROLE_ARN || 'arn:aws:iam::730335504220:role/aurinara-platform-github-deployment' }}", aws-region: '${{ env.AWS_REGION }}'}
-      - name: Snapshot database when present
-        run: |
-          db=$(aws cloudformation describe-stacks --stack-name aurinara-platform-production --query "Stacks[0].Outputs[?OutputKey=='DatabaseIdentifier'].OutputValue" --output text 2>/dev/null || true)
-          if [[ -n "$db" && "$db" != None ]]; then
-            snapshot="${db}-${GITHUB_RUN_ID}"
-            if ! aws rds describe-db-snapshots --db-snapshot-identifier "$snapshot" >/dev/null 2>&1; then
-              aws rds create-db-snapshot --db-instance-identifier "$db" --db-snapshot-identifier "$snapshot"
-            fi
-            aws rds wait db-snapshot-completed --db-snapshot-identifier "$snapshot"
+          repo="$AWS_ACCOUNT.dkr.ecr.$AWS_REGION.amazonaws.com/$IMAGE_REPOSITORY"
+          tag="demo-x86-$GITHUB_SHA"
+          digest() {
+            aws ecr describe-images --repository-name "$IMAGE_REPOSITORY" --image-ids "imageTag=$tag" \
+              --query 'imageDetails[0].imageDigest' --output text
+          }
+          if ! resolved=$(digest 2>"$RUNNER_TEMP/ecr-lookup"); then
+            grep -q ImageNotFoundException "$RUNNER_TEMP/ecr-lookup" || exit 1
+            docker buildx build --platform linux/amd64 --push -t "$repo:$tag" .
+            resolved=$(digest)
           fi
-      - name: Package and deploy foundation
-        env:
-          APPLICATION_IMAGE: ${{ needs.build.outputs.image }}
-          WORKSPACE_IMAGE: ${{ needs.build.outputs.workspace_image }}
-          BASE_DOMAIN: ${{ vars.BASE_DOMAIN || 'aurinara.com' }}
-          DNS_PROVIDER: ${{ vars.DNS_PROVIDER || 'cloudflare' }}
-          HOSTED_ZONE_ID: ${{ vars.HOSTED_ZONE_ID }}
-          CERTIFICATE_ARN: ${{ vars.CERTIFICATE_ARN || 'arn:aws:acm:us-east-1:730335504220:certificate/57c0420d-a384-43ae-97c2-e7a6bb461b6c' }}
-          COGNITO_DOMAIN_PREFIX: aurinara-730335504220
-          SES_SOURCE_ARN: ${{ vars.SES_SOURCE_ARN }}
-          COGNITO_FROM_ADDRESS: ${{ vars.COGNITO_FROM_ADDRESS }}
-          MALWARE_SCANNER_URL: ${{ vars.MALWARE_SCANNER_URL }}
-          MALWARE_SCANNER_TOKEN_SECRET_ARN: ${{ vars.MALWARE_SCANNER_TOKEN_SECRET_ARN }}
-          PRIVATE_API_DNS_NAME: ${{ vars.PRIVATE_API_DNS_NAME }}
-          AURINARA_CONSUMER_VPC_CIDR: 10.60.0.0/16
-          EDC_CONSUMER_VPC_CIDR: 10.70.0.0/16
-          ALARM_EMAIL: ${{ vars.ALARM_EMAIL }}
-          CLOUDFORMATION_EXECUTION_ROLE_ARN: ${{ vars.CLOUDFORMATION_EXECUTION_ROLE_ARN || 'arn:aws:iam::730335504220:role/aurinara-platform-cloudformation-execution' }}
-          DEPLOYMENT_PROFILE: ${{ vars.DEPLOYMENT_PROFILE || 'budget' }}
-        run: |
-          bash scripts/aws-package-nested-templates.sh infra/cloudformation/environment.yaml "${{ vars.TEMPLATE_BUCKET_NAME || 'aurinara-platform-bootstrap-templatebucket-iynthwph0ib0' }}" "templates/${GITHUB_SHA}" packaged.yaml
-          bash scripts/aws-deploy-environment.sh aurinara-platform-production production 10.50.0.0/16 db.t4g.small
-          aws cloudformation update-termination-protection --enable-termination-protection --stack-name aurinara-platform-production
-      - name: Configure Cloudflare DNS-only CNAME
-        if: ${{ vars.DNS_PROVIDER != 'route53' }}
-        env: {CLOUDFLARE_API_TOKEN: '${{ secrets.CLOUDFLARE_API_TOKEN }}', CLOUDFLARE_ZONE_ID: '${{ vars.CLOUDFLARE_ZONE_ID }}', DEPLOYMENT_PROFILE: "${{ vars.DEPLOYMENT_PROFILE || 'budget' }}"}
-        run: |
-          bash scripts/cloudflare-upsert-dns.sh aurinara-platform-production
-          if [[ "$DEPLOYMENT_PROFILE" != budget ]]; then bash scripts/cloudflare-verify-privatelink.sh aurinara-platform-production; fi
-      - name: Load identity outputs
-        run: |
-          output() { aws cloudformation describe-stacks --stack-name aurinara-platform-production --query "Stacks[0].Outputs[?OutputKey=='$1'].OutputValue" --output text; }
-          echo "USER_POOL_ID=$(output UserPoolId)" >> "$GITHUB_ENV"
-          echo "PLATFORM_SPA_CLIENT_ID=$(output PlatformSpaClientId)" >> "$GITHUB_ENV"
-          echo "AUTHORIZE_URL=$(output AuthorizeUrl)" >> "$GITHUB_ENV"
-          echo "TOKEN_URL=$(output TokenUrl)" >> "$GITHUB_ENV"
-      - name: Build, publish, and verify console
+          [[ "$resolved" =~ ^sha256:[a-f0-9]{64}$ ]]
+          printf 'uri=%s@%s\n' "$repo" "$resolved" >> "$GITHUB_OUTPUT"
+      - uses: anchore/sbom-action@v0
+        with:
+          image: ${{ steps.image.outputs.uri }}
+          artifact-name: platform-demo-sbom.spdx.json
+      - uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        env: {TRIVY_PLATFORM: linux/amd64}
+        with:
+          image-ref: ${{ steps.image.outputs.uri }}
+          severity: CRITICAL,HIGH
+          exit-code: '1'
+          ignore-unfixed: true
+      - name: Build frontend
         working-directory: frontend
         env:
           VITE_API_BASE_URL: /v1
           VITE_COGNITO_REGION: us-east-1
-          VITE_COGNITO_USER_POOL_ID: ${{ env.USER_POOL_ID }}
-          VITE_COGNITO_CLIENT_ID: ${{ env.PLATFORM_SPA_CLIENT_ID }}
-          VITE_OIDC_AUTHORIZE_URL: ${{ env.AUTHORIZE_URL }}
-          VITE_OIDC_TOKEN_URL: ${{ env.TOKEN_URL }}
-          VITE_OIDC_CLIENT_ID: ${{ env.PLATFORM_SPA_CLIENT_ID }}
-          VITE_OIDC_REDIRECT_URI: https://platform.${{ vars.BASE_DOMAIN || 'aurinara.com' }}/auth/callback
+          VITE_COGNITO_USER_POOL_ID: ${{ steps.site.outputs.user_pool }}
+          VITE_COGNITO_CLIENT_ID: ${{ steps.site.outputs.client }}
+          VITE_OIDC_AUTHORIZE_URL: ${{ steps.site.outputs.authorize }}
+          VITE_OIDC_TOKEN_URL: ${{ steps.site.outputs.token }}
+          VITE_OIDC_CLIENT_ID: ${{ steps.site.outputs.client }}
+          VITE_OIDC_REDIRECT_URI: https://platform.aurinara.com/auth/callback
           VITE_OIDC_SCOPES: openid profile email
           VITE_MANAGED_LOGIN_ONLY: 'true'
-        run: npm ci && npm run build
-      - run: |
-          bucket=$(aws cloudformation describe-stacks --stack-name aurinara-platform-production --query "Stacks[0].Outputs[?OutputKey=='FrontendBucketName'].OutputValue" --output text)
-          distribution=$(aws cloudformation describe-stacks --stack-name aurinara-platform-production --query "Stacks[0].Outputs[?OutputKey=='CloudFrontDistributionId'].OutputValue" --output text)
-          aws s3 sync frontend/dist "s3://${bucket}" --delete
-          aws cloudfront create-invalidation --distribution-id "$distribution" --paths '/*'
-          curl --fail --retry 12 --retry-delay 10 "https://platform.${{ vars.BASE_DOMAIN || 'aurinara.com' }}/health/live"
+        run: |
+          npm ci
+          npm run build
+      - name: Deploy the image on EC2
+        env:
+          DEMO_INSTANCE: ${{ steps.site.outputs.instance }}
+          DEMO_IMAGE: ${{ steps.image.outputs.uri }}
+        run: |
+          parameters=$(jq -nc --arg image "$DEMO_IMAGE" '{Image:[$image],Mode:["Deploy"]}')
+          command=$(aws ssm send-command --instance-ids "$DEMO_INSTANCE" --document-name "$RELEASE_DOCUMENT" \
+            --parameters "$parameters" --query 'Command.CommandId' --output text)
+          echo "Systems Manager command $command"
+          for _ in {1..150}; do
+            if ! state=$(aws ssm get-command-invocation --instance-id "$DEMO_INSTANCE" --command-id "$command" \
+                --query Status --output text 2>"$RUNNER_TEMP/demo-release-error"); then
+              grep -q InvocationDoesNotExist "$RUNNER_TEMP/demo-release-error" || exit 1
+            else
+              case "$state" in
+                Success) exit 0 ;;
+                Pending|InProgress|Delayed) ;;
+                *) echo "EC2 deployment completed with $state" >&2; exit 1 ;;
+              esac
+            fi
+            sleep 12
+          done
+          echo 'EC2 deployment is still pending. Check the Systems Manager command before retrying.' >&2
+          exit 1
+      - name: Publish frontend and verify public access
+        env:
+          FRONTEND_BUCKET: ${{ steps.site.outputs.bucket }}
+          DISTRIBUTION_ID: ${{ steps.site.outputs.distribution }}
+        run: |
+          aws s3 sync frontend/dist "s3://$FRONTEND_BUCKET" --exclude index.html --only-show-errors
+          aws s3 cp frontend/dist/index.html "s3://$FRONTEND_BUCKET/index.html" --only-show-errors
+          invalidation=$(aws cloudfront create-invalidation --distribution-id "$DISTRIBUTION_ID" \
+            --paths '/*' --query Invalidation.Id --output text)
+          aws cloudfront wait invalidation-completed --distribution-id "$DISTRIBUTION_ID" --id "$invalidation"
+          curl --fail --silent --show-error --retry 8 --retry-all-errors --max-time 15 \
+            -D "${RUNNER_TEMP}/demo-origin" -o /dev/null "$SITE_URL$HEALTH_PATH"
+          grep -iq '^x-aurinara-demo-origin: ec2' "${RUNNER_TEMP}/demo-origin"
+          curl --fail --silent --show-error --max-time 15 -o /dev/null "$SITE_URL/login"
+          [[ "$(curl --silent --show-error --max-time 15 -o /dev/null -w '%{http_code}' "$SITE_URL$AUTH_PATH")" == 401 ]]
 

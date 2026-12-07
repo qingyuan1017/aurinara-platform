@@ -1,0 +1,202 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::LanguageExtensions
+Description: GitHub deployment permissions and release commands for the existing Aurinara EC2 demo.
+
+Parameters:
+  DemoInstanceId:
+    Type: AWS::EC2::Instance::Id
+
+Mappings:
+  Applications:
+    Platform:
+      Product: platform
+      GitHubRepository: aurinara-platform
+      ImageRepository: aurinara-platform/application
+      IdentityStack: aurinara-platform-production
+      Bucket: aurinara-platform-production-frontend-730335504220-us-east-1
+      BucketKey: e81e52bf-d308-4ef2-8988-528a466fd80b
+      Distribution: E36HFEJNJ912QG
+    Aurinara:
+      Product: aurinara
+      GitHubRepository: aurinara-program
+      ImageRepository: aurinara/application
+      IdentityStack: aurinara-production
+      Bucket: aurinara-production-data-w4m9vq2ewr-frontendbucket-fflmq4ufbvco
+      BucketKey: 2aa1d526-a204-4e6c-bce0-ead1fa934d51
+      Distribution: E3GTFTK6WFY5O0
+    Edc:
+      Product: edc
+      GitHubRepository: aurinara-edc
+      ImageRepository: aurinara-edc/application
+      IdentityStack: aurinara-edc-production
+      Bucket: aurinara-edc-production-data-41jj3v-frontendbucket-zdqr2qfgoiia
+      BucketKey: b7e59165-8e39-4d56-9135-b13757e367b1
+      Distribution: E3C474TFSOA2IH
+
+Resources:
+  BlockLegacyDeployment:
+    Type: AWS::IAM::Policy
+    Properties:
+      PolicyName: aurinara-retired-platform-provisioning
+      Roles:
+        - aurinara-platform-github-deployment
+        - aurinara-github-deployment
+        - aurinara-edc-github-deployment
+        - aurinara-platform-cloudformation-execution
+        - aurinara-cloudformation-execution
+        - aurinara-edc-cloudformation-execution
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Deny
+            Action:
+              - cloudformation:CreateStack
+              - cloudformation:UpdateStack
+              - cloudformation:CreateChangeSet
+              - cloudformation:ExecuteChangeSet
+              - ecs:CreateCluster
+              - ecs:CreateService
+              - ecs:UpdateService
+              - rds:CreateDBInstance
+              - rds:CreateDBCluster
+              - rds:CreateDBInstanceReadReplica
+              - rds:RestoreDBInstanceFromDBSnapshot
+              - rds:RestoreDBInstanceToPointInTime
+              - rds:RestoreDBClusterFromSnapshot
+              - rds:RestoreDBClusterToPointInTime
+            Resource: '*'
+          - Effect: Deny
+            Action: iam:PassRole
+            Resource:
+              - !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/aurinara-platform-cloudformation-execution
+              - !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/aurinara-cloudformation-execution
+              - !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/aurinara-edc-cloudformation-execution
+
+  'Fn::ForEach::DemoDeployers':
+    - App
+    - [Platform, Aurinara, Edc]
+    - '${App}Release':
+        Type: AWS::SSM::Document
+        Properties:
+          Name: !Sub
+            - AurinaraDemoRelease-${Product}
+            - Product: !FindInMap [Applications, !Ref App, Product]
+          DocumentType: Command
+          TargetType: /AWS::EC2::Instance
+          UpdateMethod: NewVersion
+          Content:
+            schemaVersion: '2.2'
+            description: Verify or deploy an immutable x86 image to the EC2 demo.
+            parameters:
+              Image:
+                type: String
+                interpolationType: ENV_VAR
+                allowedPattern: !Sub
+                  - '^730335504220\.dkr\.ecr\.us-east-1\.amazonaws\.com/${Repository}@sha256:[0-9a-f]{64}$'
+                  - Repository: !FindInMap [Applications, !Ref App, ImageRepository]
+              Mode:
+                type: String
+                interpolationType: ENV_VAR
+                allowedValues: [Check, Deploy]
+                default: Check
+            mainSteps:
+              - action: aws:runShellScript
+                name: release
+                inputs:
+                  timeoutSeconds: '1800'
+                  runCommand:
+                    - !Sub
+                      - 'exec /opt/aurinara/deploy-image.sh ${Product} "$SSM_Image" "$SSM_Mode"'
+                      - Product: !FindInMap [Applications, !Ref App, Product]
+
+      '${App}WorkflowRole':
+        Type: AWS::IAM::Role
+        Properties:
+          RoleName: !Sub
+            - aurinara-demo-${Product}-github-deployment
+            - Product: !FindInMap [Applications, !Ref App, Product]
+          AssumeRolePolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Principal:
+                  Federated: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:oidc-provider/token.actions.githubusercontent.com
+                Action: sts:AssumeRoleWithWebIdentity
+                Condition:
+                  StringEquals:
+                    'token.actions.githubusercontent.com:aud': sts.amazonaws.com
+                  StringLike:
+                    'token.actions.githubusercontent.com:sub':
+                      - !Sub
+                        - repo:qingyuan1017/${Repository}:environment:production
+                        - Repository: !FindInMap [Applications, !Ref App, GitHubRepository]
+                      - !Sub
+                        - repo:qingyuan1017@*/${Repository}@*:environment:production
+                        - Repository: !FindInMap [Applications, !Ref App, GitHubRepository]
+          Policies:
+            - PolicyName: deploy-ec2-demo
+              PolicyDocument:
+                Version: '2012-10-17'
+                Statement:
+                  - Effect: Allow
+                    Action: [ecr:GetAuthorizationToken, ssm:GetCommandInvocation]
+                    Resource: '*'
+                  - Effect: Allow
+                    Action:
+                      - ecr:BatchCheckLayerAvailability
+                      - ecr:BatchGetImage
+                      - ecr:CompleteLayerUpload
+                      - ecr:DescribeImages
+                      - ecr:GetDownloadUrlForLayer
+                      - ecr:InitiateLayerUpload
+                      - ecr:PutImage
+                      - ecr:UploadLayerPart
+                    Resource: !Sub
+                      - arn:${AWS::Partition}:ecr:${AWS::Region}:${AWS::AccountId}:repository/${Repository}
+                      - Repository: !FindInMap [Applications, !Ref App, ImageRepository]
+                  - Effect: Allow
+                    Action: ssm:SendCommand
+                    Resource:
+                      - !Sub arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:instance/${DemoInstanceId}
+                      - !Sub
+                        - arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:document/${Document}
+                        - Document: !Ref {Fn::Sub: '${App}Release'}
+                  - Effect: Allow
+                    Action: cloudformation:DescribeStacks
+                    Resource:
+                      - !Sub arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/aurinara-demo-host/*
+                      - !Sub arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/aurinara-platform-production/*
+                      - !Sub
+                        - arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/${Stack}/*
+                        - Stack: !FindInMap [Applications, !Ref App, IdentityStack]
+                  - Effect: Allow
+                    Action: [s3:GetBucketLocation, s3:ListBucket]
+                    Resource: !Sub
+                      - arn:${AWS::Partition}:s3:::${Bucket}
+                      - Bucket: !FindInMap [Applications, !Ref App, Bucket]
+                  - Effect: Allow
+                    Action: [s3:GetObject, s3:PutObject]
+                    Resource: !Sub
+                      - arn:${AWS::Partition}:s3:::${Bucket}/*
+                      - Bucket: !FindInMap [Applications, !Ref App, Bucket]
+                  - Effect: Allow
+                    Action: [kms:Decrypt, kms:GenerateDataKey]
+                    Resource: !Sub
+                      - arn:${AWS::Partition}:kms:${AWS::Region}:${AWS::AccountId}:key/${Key}
+                      - Key: !FindInMap [Applications, !Ref App, BucketKey]
+                    Condition:
+                      StringEquals:
+                        'kms:ViaService': !Sub s3.${AWS::Region}.${AWS::URLSuffix}
+                      StringLike:
+                        'kms:EncryptionContext:aws:s3:arn':
+                          - !Sub
+                            - arn:${AWS::Partition}:s3:::${Bucket}
+                            - Bucket: !FindInMap [Applications, !Ref App, Bucket]
+                          - !Sub
+                            - arn:${AWS::Partition}:s3:::${Bucket}/*
+                            - Bucket: !FindInMap [Applications, !Ref App, Bucket]
+                  - Effect: Allow
+                    Action: [cloudfront:CreateInvalidation, cloudfront:GetInvalidation]
+                    Resource: !Sub
+                      - arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/${Distribution}
+                      - Distribution: !FindInMap [Applications, !Ref App, Distribution]
