@@ -1,0 +1,87 @@
+name: aurinara-demo
+
+x-api: &api
+  restart: unless-stopped
+  init: true
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  tmpfs:
+    - /tmp:mode=1777
+  networks: [demo]
+
+services:
+  platform:
+    <<: *api
+    image: ${PLATFORM_IMAGE:?Set PLATFORM_IMAGE to the digest-pinned x86 release}
+    env_file:
+      - {path: '${DEMO_CONFIG_DIR:-/opt/aurinara/config}/platform.env', format: raw}
+    volumes:
+      - ${DEMO_CONFIG_DIR:-/opt/aurinara/config}/aws/platform:/run/aurinara-aws:ro
+    command: [python, scripts/aws_entrypoint.py, uvicorn, 'aurinara_platform.main:app', --host, 0.0.0.0, --port, '8000', --workers, '1']
+    ports: ['127.0.0.1:18000:8000']
+    healthcheck:
+      test: [CMD, python, -c, "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/health/live', timeout=3).close()"]
+      interval: 20s
+      timeout: 5s
+      start_period: 30s
+
+  aurinara:
+    <<: *api
+    image: ${AURINARA_IMAGE:?Set AURINARA_IMAGE to the digest-pinned x86 release}
+    env_file:
+      - {path: '${DEMO_CONFIG_DIR:-/opt/aurinara/config}/aurinara.env', format: raw}
+    volumes:
+      - ${DEMO_CONFIG_DIR:-/opt/aurinara/config}/aws/aurinara:/run/aurinara-aws:ro
+    command: [uvicorn, 'app.main:app', --host, 0.0.0.0, --port, '8000', --workers, '1']
+    ports: ['127.0.0.1:18001:8000']
+    healthcheck:
+      test: [CMD, python, -c, "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/health/ready', timeout=3).close()"]
+      interval: 20s
+      timeout: 5s
+      start_period: 30s
+
+  edc:
+    <<: *api
+    image: ${EDC_IMAGE:?Set EDC_IMAGE to the digest-pinned x86 release}
+    env_file:
+      - {path: '${DEMO_CONFIG_DIR:-/opt/aurinara/config}/edc.env', format: raw}
+    volumes:
+      - ${DEMO_CONFIG_DIR:-/opt/aurinara/config}/aws/edc:/run/aurinara-aws:ro
+      - edc-exports:/app/exports
+    command: [python, scripts/aws_entrypoint.py, uvicorn, 'app.main:app', --host, 0.0.0.0, --port, '8000', --workers, '1']
+    ports: ['127.0.0.1:18002:8000']
+    healthcheck:
+      test: [CMD, python, -c, "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/api/v1/health/ready', timeout=3).close()"]
+      interval: 20s
+      timeout: 5s
+      start_period: 30s
+
+  onlyoffice:
+    image: onlyoffice/documentserver:9.3.1.2@sha256:290a0a1406a485acc8a6bc20418ac7158c5eec78b4844c218f8f975a9800ddbc
+    env_file: ['${DEMO_CONFIG_DIR:-/opt/aurinara/config}/onlyoffice.env']
+    restart: unless-stopped
+    ports: ['127.0.0.1:18080:80']
+    networks: [demo]
+    volumes:
+      - office-data:/var/www/onlyoffice/Data
+      - office-lib:/var/lib/onlyoffice
+      - office-database:/var/lib/postgresql
+      - office-logs:/var/log/onlyoffice
+    healthcheck:
+      test: [CMD, curl, -fsS, 'http://127.0.0.1/healthcheck']
+      interval: 20s
+      timeout: 5s
+      start_period: 120s
+
+networks:
+  demo:
+    name: aurinara-demo-app
+    external: true
+
+volumes:
+  edc-exports:
+  office-data:
+  office-lib:
+  office-database:
+  office-logs:

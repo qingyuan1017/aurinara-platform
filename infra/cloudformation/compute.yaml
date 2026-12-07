@@ -2,7 +2,7 @@ AWSTemplateFormatVersion: '2010-09-09'
 Description: Aurinara Platform ECS API, outbox publisher, migrations, ALB, and PrivateLink service.
 
 Parameters:
-  Environment: {Type: String, AllowedValues: [staging, production]}
+  Environment: {Type: String, AllowedValues: [staging]}
   DeploymentProfile: {Type: String, AllowedValues: [standard, budget], Default: standard}
   ServicesEnabled: {Type: String, AllowedValues: ['true', 'false'], Default: 'false'}
   ApplicationImage: {Type: String, AllowedPattern: '^.+@sha256:[0-9a-f]{64}$'}

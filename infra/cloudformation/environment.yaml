@@ -2,7 +2,7 @@ AWSTemplateFormatVersion: '2010-09-09'
 Description: Aurinara Platform foundation stack and shared identity/control-plane outputs.
 
 Parameters:
-  Environment: {Type: String, AllowedValues: [staging, production]}
+  Environment: {Type: String, AllowedValues: [staging]}
   DeploymentProfile: {Type: String, AllowedValues: [standard, budget], Default: standard}
   VpcCidr: {Type: String, Default: 10.20.0.0/16}
   BaseDomain: {Type: String}
